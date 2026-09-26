@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.example.opennanoor.core.Feature
+import com.example.opennanoor.core.FeatureCatalog
 import com.example.opennanoor.core.Requirement
 import com.example.opennanoor.launcher.IconPackInfo
 import kotlin.math.roundToInt
@@ -60,6 +61,8 @@ fun HomeScreen(
     onOpenHomeSettings: () -> Unit,
     onSetPageColumns: (Int) -> Unit,
     onSetPageRows: (Int) -> Unit,
+    isKeyboardEnabled: Boolean,
+    onOpenKeyboardPicker: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Scaffold(
@@ -86,12 +89,22 @@ fun HomeScreen(
                 item { ForegroundAppCard(foregroundApp) }
             }
 
-            items(features, key = { it.feature.id }) { state ->
-                FeatureCard(
-                    state = state,
-                    onToggle = { onToggle(state.feature, it) },
-                    onGrant = { onGrant(state.feature.requirement) }
-                )
+            features.forEach { state ->
+                item(key = state.feature.id) {
+                    FeatureCard(
+                        state = state,
+                        onToggle = { onToggle(state.feature, it) },
+                        onGrant = { onGrant(state.feature.requirement) }
+                    )
+                }
+                if (state.feature.id == FeatureCatalog.ID_TINT) {
+                    item(key = "keyboard_picker") {
+                        KeyboardCard(
+                            isEnabled = isKeyboardEnabled,
+                            onOpenKeyboardPicker = onOpenKeyboardPicker
+                        )
+                    }
+                }
             }
 
             item {
@@ -152,6 +165,43 @@ private fun HomeSwitcherCard(
             }
             TextButton(onClick = onOpenHomeSettings) {
                 Text(if (isDefaultHome) "Switch back" else "Switch to OpenNaNoor")
+            }
+        }
+    }
+}
+
+/**
+ * Android never lets an app silently switch the active keyboard - the
+ * system's own picker is the only thing that can actually change it - so
+ * this button opens that picker on demand instead of sending the user out
+ * to Settings to dig for it. Whether OpenNaNoor's own keyboard shows up in
+ * that list depends on it being switched on first, under Settings > System
+ * > Languages & input > On-screen keyboard > Manage keyboards.
+ */
+@Composable
+private fun KeyboardCard(isEnabled: Boolean, onOpenKeyboardPicker: () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Keyboard", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (isEnabled) {
+                        "Pick which installed keyboard is active, including OpenNaNoor's own."
+                    } else {
+                        "OpenNaNoor's keyboard is built but needs switching on once in system settings before it can be chosen."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            TextButton(onClick = onOpenKeyboardPicker) {
+                Text(if (isEnabled) "Choose" else "Enable")
             }
         }
     }

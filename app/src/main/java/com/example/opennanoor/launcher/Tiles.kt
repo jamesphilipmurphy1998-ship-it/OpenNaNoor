@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,10 +17,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,12 +33,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
+import com.example.opennanoor.service.MediaListenerService
 
 /** Pixel size icons are rasterised at - generous so they stay sharp. */
 internal const val ICON_PX = 192
@@ -64,7 +70,7 @@ internal fun dockIconSize(count: Int): Dp = when {
 }
 
 private val DOCK_5_ICON_SIZE = 61.dp
-private val DOCK_6_ICON_SIZE = 49.dp
+private val DOCK_6_ICON_SIZE = 54.dp
 
 /** The most the dock ever holds - there's no separate setting for it any more. */
 internal const val DOCK_MAX_SIZE = 6
@@ -181,9 +187,28 @@ internal fun HomeItemTile(
             .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        when (item) {
-            is HomeItem.AppItem -> AppIcon(item, iconSize)
-            is HomeItem.FolderItem -> FolderIcon(item, iconSize)
+        val badgeCounts by MediaListenerService.badgeCounts.collectAsState()
+        val badgeCount = when (item) {
+            is HomeItem.AppItem -> badgeCounts[item.entry.app.component.packageName] ?: 0
+            // A folder shows the total across everything inside it, same as
+            // iOS - you shouldn't have to open it to know something in
+            // there needs attention.
+            is HomeItem.FolderItem -> item.items.sumOf {
+                badgeCounts[it.entry.app.component.packageName] ?: 0
+            }
+        }
+
+        Box {
+            when (item) {
+                is HomeItem.AppItem -> AppIcon(item, iconSize)
+                is HomeItem.FolderItem -> FolderIcon(item, iconSize)
+            }
+            if (badgeCount > 0) {
+                NotificationBadge(
+                    count = badgeCount,
+                    modifier = Modifier.align(Alignment.TopStart)
+                )
+            }
         }
         if (showLabel) {
             Text(
@@ -197,6 +222,35 @@ internal fun HomeItemTile(
                 modifier = Modifier.padding(top = 5.dp)
             )
         }
+    }
+}
+
+/**
+ * iOS-style pending count, hung off an icon's top-left corner - same circle
+ * size as [com.example.opennanoor.launcher.RemoveBadge] (22.dp) so the two
+ * badges that can ever appear on a tile read as one consistent family, not
+ * two different UI languages.
+ */
+@Composable
+private fun NotificationBadge(count: Int, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .offset(x = (-6).dp, y = (-4).dp)
+            .size(22.dp)
+            .clip(CircleShape)
+            .background(Color(0xFFFF3B30))
+            .border(1.5.dp, Color.White, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = if (count > 99) "99+" else count.toString(),
+            color = Color.White,
+            fontSize = if (count > 9) 9.sp else 11.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 1.dp)
+        )
     }
 }
 

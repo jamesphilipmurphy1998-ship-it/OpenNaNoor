@@ -121,6 +121,23 @@
             </intent-filter>
         </activity>
 
+        <!-- OpenNaNoor's own keyboard - the only IME this app ships. No
+             INTERNET permission is declared anywhere in this manifest, so
+             this service is physically unable to send anything it sees off
+             the device, regardless of what its code does later. -->
+        <service
+            android:name=".keyboard.NanoorKeyboardService"
+            android:exported="true"
+            android:label="@string/nanoor_keyboard_label"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/method" />
+        </service>
+
         <receiver
             android:name=".widget.ClockWidgetProvider"
             android:label="@string/clock_widget_label"

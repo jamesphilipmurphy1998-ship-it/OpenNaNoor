@@ -1,8 +1,11 @@
 package com.example.opennanoor
 
 import android.Manifest
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings as AndroidSettings
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -104,7 +107,22 @@ class MainActivity : ComponentActivity() {
                         toggle(feature, on)
                         epoch++
                     },
-                    onGrant = { requirement -> openSettingsFor(requirement) }
+                    onGrant = { requirement -> openSettingsFor(requirement) },
+                    isKeyboardEnabled = remember(epoch) { isNanoorKeyboardEnabled(context) },
+                    onOpenKeyboardPicker = {
+                        if (isNanoorKeyboardEnabled(context)) {
+                            val imm = getSystemService(InputMethodManager::class.java)
+                            imm.showInputMethodPicker()
+                        } else {
+                            // Android only lists a keyboard in the picker once it's
+                            // been switched on in system settings - there's no way
+                            // for an app to flip that on itself, so the first tap
+                            // has to land here instead of an empty picker.
+                            startActivity(
+                                android.content.Intent(AndroidSettings.ACTION_INPUT_METHOD_SETTINGS)
+                            )
+                        }
+                    }
                 )
             }
         }
@@ -156,6 +174,11 @@ class MainActivity : ComponentActivity() {
             Requirement.ACCESSIBILITY -> startActivity(Permissions.accessibilitySettingsIntent())
             else -> Unit
         }
+    }
+
+    private fun isNanoorKeyboardEnabled(context: Context): Boolean {
+        val imm = context.getSystemService(InputMethodManager::class.java)
+        return imm.enabledInputMethodList.any { it.packageName == packageName }
     }
 
     companion object {
