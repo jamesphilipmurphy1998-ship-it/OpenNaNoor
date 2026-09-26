@@ -48,6 +48,11 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.compose.material.icons.extended)
+    // Lets this process call the classic-Bluetooth L2CAP socket constructors
+    // BluetoothDevice actually has but Android hides from normal reflection
+    // (createInsecureL2capSocket/createL2capSocket) - needed for EarPod
+    // connectivity's AAP channel to the AirPods. See AirPodsMonitor.kt.
+    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.1")
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

@@ -44,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AirplanemodeActive
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -166,6 +167,7 @@ internal fun ControlCenterPanel(
                     AirplaneModeButton(modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CameraButton(modifier = Modifier.weight(1f))
                     CalculatorButton(modifier = Modifier.weight(1f))
                     RotationLockButton(modifier = Modifier.weight(1f))
                 }
@@ -670,6 +672,20 @@ private fun CalculatorButton(modifier: Modifier = Modifier) {
     SystemPanelButton(icon = Icons.Filled.Calculate, label = "Calculator", modifier = modifier) {
         val intent = Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_APP_CALCULATOR)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
+    }
+}
+
+/** Same idea as [CalculatorButton] but for the camera.
+ *  INTENT_ACTION_STILL_IMAGE_CAMERA is the standard way to ask Android to
+ *  open whichever camera app is the device's own default, straight to
+ *  taking a photo - same as iOS's Control Center camera shortcut. */
+@Composable
+private fun CameraButton(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    SystemPanelButton(icon = Icons.Filled.CameraAlt, label = "Camera", modifier = modifier) {
+        val intent = Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { context.startActivity(intent) }
     }

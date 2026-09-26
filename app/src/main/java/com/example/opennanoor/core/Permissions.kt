@@ -3,9 +3,11 @@ package com.example.opennanoor.core
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import android.text.TextUtils
+import androidx.core.content.ContextCompat
 
 /**
  * Helpers for the special permissions this app leans on. None of these can be
@@ -16,6 +18,10 @@ object Permissions {
 
     /** "Display over other apps" - required for any overlay feature. */
     fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
+
+    /** A normal runtime permission (unlike everything else in this file). */
+    fun hasPermission(context: Context, permission: String): Boolean =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
     fun overlaySettingsIntent(context: Context): Intent =
         Intent(

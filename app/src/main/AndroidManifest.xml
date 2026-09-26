@@ -33,6 +33,18 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- EarPod connectivity's BLE scan for AirPods' own status broadcasts -
+         neverForLocation because this app only reads the manufacturer data
+         payload (in-ear/battery bits), never derives or stores a physical
+         position from the scan, which is what that flag is for. Older
+         devices (below API 31, before BLUETOOTH_SCAN existed) need the
+         legacy ACCESS_FINE_LOCATION permission for BLE scanning to return
+         any results at all - a long-standing Android quirk unrelated to
+         this app actually wanting location data. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="30" />
 
     <application
         android:allowBackup="true"

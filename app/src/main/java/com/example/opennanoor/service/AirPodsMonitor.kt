@@ -1,0 +1,232 @@
+package com.example.opennanoor.service
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothSocket
+import android.content.Context
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.lsposed.hiddenapibypass.HiddenApiBypass
+import kotlin.coroutines.coroutineContext
+
+/** One AirPods bud or the case, as the pods themselves report it. */
+data class PodBattery(val percent: Int, val charging: Boolean)
+
+data class AirPodsStatus(
+    val leftBattery: PodBattery? = null,
+    val rightBattery: PodBattery? = null,
+    val caseBattery: PodBattery? = null,
+    /** The AAP channel reports "primary"/"secondary" pod, not physically left/right, so this is
+     *  how many are currently in an ear - enough to drive pause/resume - not which side. */
+    val inEarCount: Int = 0
+)
+
+/**
+ * Reads live status from an already-connected pair of AirPods over the same channel an iPhone
+ * uses: AAP (Apple Accessory Protocol), a classic Bluetooth L2CAP socket on a fixed PSM the pods
+ * always listen on once paired. This is NOT the "proximity pairing" BLE beacon AirPods also
+ * broadcast (data starting `07 19` under Apple's manufacturer ID 0x004C) - that beacon is aimed at
+ * OTHER, not-yet-connected devices ("look, pair with me"), and on-device testing confirmed it goes
+ * quiet once this phone is already the connected one, which is exactly the case this feature cares
+ * about. AAP is the channel the pods actually stay live on for a device they're already paired to.
+ *
+ * PSM 0x1001 and the packet layout below are the AAP protocol's own required bytes for
+ * interoperating with AirPods hardware - functional wire-format constants (like a fixed port
+ * number or opcode table), not creative content - collected by community reverse-engineering
+ * (the LibrePods project) rather than sourced from Apple.
+ *
+ * `createInsecureL2capSocket(psm)` is a real method on BluetoothDevice but Android hides it from
+ * ordinary reflection; HiddenApiBypass lifts that filter for this process only.
+ */
+object AirPodsMonitor {
+
+    private const val TAG = "OnnAirPods"
+    private const val AAP_PSM = 0x1001
+
+    // Every AAP notification starts with this 4-byte header, then a 1-byte opcode.
+    private val PACKET_HEADER = byteArrayOf(0x04, 0x00, 0x04, 0x00)
+    private const val OPCODE_BATTERY = 0x04
+    private const val OPCODE_EAR = 0x06
+
+    // The three packets a client sends right after the socket opens: handshake, then which
+    // notifications to subscribe to, then an explicit request for them - AirPods occasionally miss
+    // the first attempt while still initialising, so this whole sequence is retried below.
+    private val PACKET_HANDSHAKE = byteArrayOf(
+        0x00, 0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+    )
+    private val PACKET_SET_FEATURES = byteArrayOf(
+        0x04, 0x00, 0x04, 0x00, 0x4d, 0x00, 0xff.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+    )
+    private val PACKET_SUBSCRIBE_NOTIFICATIONS = byteArrayOf(
+        0x04, 0x00, 0x04, 0x00, 0x0f, 0x00, 0xff.toByte(), 0xff.toByte(), 0xff.toByte(), 0xff.toByte()
+    )
+
+    private val _status = MutableStateFlow<AirPodsStatus?>(null)
+    val status: StateFlow<AirPodsStatus?> = _status.asStateFlow()
+
+    private var job: Job? = null
+    private var socket: BluetoothSocket? = null
+
+    init {
+        runCatching { HiddenApiBypass.addHiddenApiExemptions("Landroid/bluetooth/") }
+            .onFailure { Log.w(TAG, "hidden-api exemption failed: ${it.message}") }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun start(context: Context) {
+        if (job?.isActive == true) return
+        job = CoroutineScope(Dispatchers.IO).launch {
+            var backoffMs = 1000L
+            while (isActive) {
+                val device = findConnectedAirPods(context)
+                if (device == null) {
+                    delay(4000)
+                    continue
+                }
+                runCatching { connectAndListen(device) }
+                    .onFailure { Log.d(TAG, "AAP session ended: ${it.message}") }
+                _status.value = null
+                if (!isActive) return@launch
+                delay(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
+            }
+        }
+    }
+
+    fun stop(context: Context) {
+        job?.cancel()
+        job = null
+        runCatching { socket?.close() }
+        socket = null
+        _status.value = null
+    }
+
+    /**
+     * A bonded device whose Android connection state is currently "connected" and whose name
+     * looks like AirPods - the AAP socket only succeeds against a device actually connected over
+     * classic Bluetooth right now, so this is a cheap pre-filter before attempting one.
+     */
+    @SuppressLint("MissingPermission")
+    private fun findConnectedAirPods(context: Context): BluetoothDevice? {
+        val adapter = BluetoothAdapter.getDefaultAdapter() ?: return null
+        val bonded = runCatching { adapter.bondedDevices }.getOrNull() ?: return null
+        return bonded.firstOrNull { device ->
+            val name = device.name ?: return@firstOrNull false
+            name.contains("airpods", ignoreCase = true) && isAclConnected(device)
+        }
+    }
+
+    /** BluetoothDevice.isConnected() exists but, like the L2CAP constructors, is hidden from
+     *  normal reflection - same HiddenApiBypass exemption covers it. */
+    private fun isAclConnected(device: BluetoothDevice): Boolean =
+        runCatching {
+            HiddenApiBypass.invoke(BluetoothDevice::class.java, device, "isConnected") as Boolean
+        }.getOrDefault(false)
+
+    @SuppressLint("MissingPermission")
+    private suspend fun connectAndListen(device: BluetoothDevice) {
+        val newSocket = openL2capSocket(device) ?: run {
+            Log.w(TAG, "no L2CAP constructor reachable on this device/OS build")
+            return
+        }
+        socket = newSocket
+        try {
+            newSocket.connect()
+            Log.i(TAG, "AAP channel open to ${device.name}")
+
+            val out = newSocket.outputStream
+            fun prime() = runCatching {
+                out.write(PACKET_HANDSHAKE); out.write(PACKET_SET_FEATURES); out.write(PACKET_SUBSCRIBE_NOTIFICATIONS)
+                out.flush()
+            }
+            prime()
+            val primer = CoroutineScope(Dispatchers.IO).launch {
+                delay(200); prime()
+                delay(2800); prime()
+            }
+
+            val input = newSocket.inputStream
+            val buffer = ByteArray(2048)
+            try {
+                while (coroutineContext.isActive) {
+                    val n = input.read(buffer)
+                    if (n <= 0) break
+                    val packet = buffer.copyOf(n)
+                    Log.d(TAG, "rx ${packet.joinToString(" ") { "%02X".format(it) }}")
+                    handlePacket(packet)
+                }
+            } finally {
+                primer.cancel()
+            }
+        } finally {
+            runCatching { newSocket.close() }
+            socket = null
+        }
+    }
+
+    private fun openL2capSocket(device: BluetoothDevice): BluetoothSocket? {
+        for (method in listOf("createInsecureL2capSocket", "createL2capSocket")) {
+            val result = runCatching {
+                HiddenApiBypass.invoke(BluetoothDevice::class.java, device, method, AAP_PSM) as BluetoothSocket
+            }
+            result.getOrNull()?.let { return it }
+        }
+        return null
+    }
+
+    private fun handlePacket(packet: ByteArray) {
+        if (packet.size < 6 || !PACKET_HEADER.indices.all { packet[it] == PACKET_HEADER[it] }) return
+        when (packet[4].toInt() and 0xFF) {
+            OPCODE_BATTERY -> parseBattery(packet)?.let { _status.value = it }
+            OPCODE_EAR -> parseEar(packet)?.let { earCount ->
+                _status.value = (_status.value ?: AirPodsStatus()).copy(inEarCount = earCount)
+            }
+        }
+    }
+
+    /** count byte, then that many (part, 0x01, level, state, 0x01) quints -
+     *  part: 0x04 left, 0x02 right, 0x08 case; state: 0x01 charging, else not. */
+    private fun parseBattery(packet: ByteArray): AirPodsStatus? {
+        if (packet.size < 7) return null
+        val count = packet[6].toInt() and 0xFF
+        var left: PodBattery? = null
+        var right: PodBattery? = null
+        var case: PodBattery? = null
+        var i = 7
+        repeat(count) {
+            if (i + 4 >= packet.size) return@repeat
+            val part = packet[i].toInt() and 0xFF
+            val level = (packet[i + 2].toInt() and 0xFF).coerceIn(0, 100)
+            val charging = (packet[i + 3].toInt() and 0xFF) == 0x01
+            val battery = PodBattery(level, charging)
+            when (part) {
+                0x04 -> left = battery
+                0x02 -> right = battery
+                0x08 -> case = battery
+            }
+            i += 5
+        }
+        val previous = _status.value ?: AirPodsStatus()
+        return previous.copy(
+            leftBattery = left ?: previous.leftBattery,
+            rightBattery = right ?: previous.rightBattery,
+            caseBattery = case ?: previous.caseBattery
+        )
+    }
+
+    /** Two pod-state bytes (primary, secondary): 0x00 in ear, 0x01 out, 0x02 in case. */
+    private fun parseEar(packet: ByteArray): Int? {
+        if (packet.size < 8) return null
+        fun inEar(b: Byte) = (b.toInt() and 0xFF) == 0x00
+        return (if (inEar(packet[6])) 1 else 0) + (if (inEar(packet[7])) 1 else 0)
+    }
+}

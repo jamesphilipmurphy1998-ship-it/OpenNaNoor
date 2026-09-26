@@ -244,7 +244,16 @@ internal fun FolderOverlay(
             LazyVerticalGrid(
                 columns = GridCells.Fixed(4),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                // A LazyVerticalGrid clips its own content to its scroll
+                // bounds - fine for the icons themselves, but the
+                // notification badge hangs slightly above and left of an
+                // icon's corner by design, and the top row's icons sit
+                // right at the grid's own top/start edge with nothing
+                // above them, so their badge poked past that edge and got
+                // cut. This small inset gives it room without visibly
+                // shifting the icon grid itself.
+                contentPadding = PaddingValues(top = 8.dp, start = 8.dp)
             ) {
                 items(folder.items, key = { it.id }) { appItem ->
                     val componentId = appItem.entry.app.component.flattenToString()

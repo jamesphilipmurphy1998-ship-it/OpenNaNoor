@@ -169,15 +169,17 @@ internal fun HomeItemTile(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer { rotationZ = angle }
-            .clip(RoundedCornerShape(12.dp))
-            // Explicit null indication - the default ripple otherwise
-            // covers this whole Column's rectangular bounds (the full
-            // tile cell, much wider than the icon itself) with a
-            // translucent highlight the instant you press down, before
-            // it's even decided whether this is a tap or a long-press
-            // drag. The icon graphic already gives its own visual
-            // feedback (the wobble/lift once a drag actually starts);
-            // this box doesn't need its own on top of that.
+            // This used to also carry .clip(RoundedCornerShape(12.dp)),
+            // ostensibly to shape a ripple - but indication is explicit
+            // null below (see that comment), so no highlight is ever drawn
+            // for the clip to shape. Its only real effect was an accident:
+            // the notification badge below hangs off the icon's corner by
+            // design, and on the dock (whose per-icon box is sized to
+            // exactly the icon's own pixels, no margin) that clip cut the
+            // badge off right at the icon's edge. Dropping it costs nothing
+            // visible - AppIcon draws no rounding of its own and FolderIcon
+            // already clips itself - and lets the badge render in front of
+            // it uncut everywhere, dock included.
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

@@ -29,6 +29,7 @@ object FeatureCatalog {
     const val ID_TINT = "screen_tint"
     const val ID_APP_MONITOR = "app_monitor"
     const val ID_IOS_ICONS = "ios_icons"
+    const val ID_EARPOD_CONNECTIVITY = "earpod_connectivity"
 
     val all = listOf(
         Feature(
@@ -37,6 +38,27 @@ object FeatureCatalog {
             description = "Apple-style icons, pages, dock, folders and the way apps move - the whole OpenNaNoor home screen experience in one switch.",
             requirement = Requirement.NONE,
             available = true
+        ),
+        Feature(
+            id = ID_EARPOD_CONNECTIVITY,
+            title = "EarPod connectivity",
+            description = "Reads AirPods' own Bluetooth status broadcasts for in-ear detection and per-bud/case battery, the way an iPhone does.",
+            requirement = Requirement.NONE,
+            available = true
+        ),
+        Feature(
+            id = "earpod_pause_resume",
+            title = "Pause on ear removal",
+            description = "Take one AirPod out and playback pauses; put it back and it resumes - same as an iPhone.",
+            requirement = Requirement.NONE,
+            available = false
+        ),
+        Feature(
+            id = "earpod_case_popup",
+            title = "Case-open battery popup",
+            description = "Opening the AirPods case near the phone pops up a card with bud and case battery, like the iOS connect animation.",
+            requirement = Requirement.NONE,
+            available = false
         ),
         Feature(
             id = ID_TINT,

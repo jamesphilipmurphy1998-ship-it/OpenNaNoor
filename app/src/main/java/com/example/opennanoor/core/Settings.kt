@@ -27,6 +27,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean(KEY_IOS_STYLE, false)
         set(value) = prefs.edit { putBoolean(KEY_IOS_STYLE, value) }
 
+    /** Whether to run the AirPods BLE scan for in-ear/battery status. */
+    var earPodConnectivity: Boolean
+        get() = prefs.getBoolean(KEY_EARPOD_CONNECTIVITY, false)
+        set(value) = prefs.edit { putBoolean(KEY_EARPOD_CONNECTIVITY, value) }
+
     /** How many columns a home page's grid is divided into, 1-6. */
     var columns: Int
         get() = prefs.getInt(KEY_COLUMNS, 4)
@@ -122,6 +127,7 @@ class Settings(context: Context) {
         const val KEY_COLUMNS = "columns"
         const val KEY_ROWS = "rows"
         const val KEY_IOS_STYLE = "ios_icon_style"
+        const val KEY_EARPOD_CONNECTIVITY = "earpod_connectivity"
         const val KEY_RECENT_APPS = "recent_apps"
         const val KEY_WIDGET_PLACEMENTS = "widget_placements"
         const val DEFAULT_WIDGET_ROW_SPAN = 2
