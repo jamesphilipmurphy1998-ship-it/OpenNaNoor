@@ -100,7 +100,8 @@ class AirPodsViewModel(app: Application) : AndroidViewModel(app) {
                 .catch { e -> _state.update { it.copy(error = e.message, scanning = false) } }
                 .collect { found ->
                     _state.update { cur ->
-                        val base = cur.copy(rssiRecent = (cur.rssiRecent + found.rssi).takeLast(6))
+                        LastSeen.record(getApplication(), found.rssi)
+                        val base = cur.copy(rssiRecent = (cur.rssiRecent + found.rssi).takeLast(10))
                         // Keep the strongest (closest) pair when several are in range.
                         val keep = cur.airPods
                         val replace = keep == null ||

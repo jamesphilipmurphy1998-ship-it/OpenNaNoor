@@ -262,6 +262,7 @@ class AirPodsAssistService : Service() {
             }
             if (i.action == BluetoothDevice.ACTION_ACL_DISCONNECTED) {
                 Log.d(TAG, "ACL disconnected -> dismiss")
+                LastSeen.record(this@AirPodsAssistService, 0, force = true)
                 removedJob?.cancel(); removedJob = null
                 reconnectJob?.cancel()
                 reconnecting = false
@@ -363,6 +364,7 @@ class AirPodsAssistService : Service() {
         // Only react if the user actually has AirPods of this kind paired.
         if (!matchesPaired(s)) { Log.d(TAG, "  ignored: no matching paired AirPods"); return }
         latest = s
+        LastSeen.record(this, s.rssi)
         val now = SystemClock.elapsedRealtime()
         lastSeen = now
 

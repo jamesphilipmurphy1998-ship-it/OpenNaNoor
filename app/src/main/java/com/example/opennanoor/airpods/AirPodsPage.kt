@@ -62,6 +62,7 @@ fun AirPodsScreen(onBack: () -> Unit, vm: AirPodsViewModel = viewModel()) {
     BackHandler(onBack = onBack)
     val ctx = LocalContext.current
     val ui by vm.state.collectAsStateWithLifecycle()
+    var showFinder by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
 
     fun allGranted() = REQUIRED_PERMISSIONS.all {
         ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED
@@ -80,6 +81,11 @@ fun AirPodsScreen(onBack: () -> Unit, vm: AirPodsViewModel = viewModel()) {
         }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
+    if (showFinder) {
+        FinderScreen(ui.rssiRecent, ui.pairedAirPods.any { it.connected }) { showFinder = false }
+        return
     }
 
     Scaffold(
@@ -121,7 +127,8 @@ fun AirPodsScreen(onBack: () -> Unit, vm: AirPodsViewModel = viewModel()) {
                     AutoDisconnectCard()
                     val connected = ui.pairedAirPods.any { it.connected }
                     ConnectAndFindMyCard(connected)
-                    FinderCard(ui.rssiRecent)
+                    FinderCard(ui.rssiRecent, onOpen = { showFinder = true })
+                    LastSeenCard()
                     BeepCard(connected)
                     StatusCard(ui)
                     PairedCard(ui)

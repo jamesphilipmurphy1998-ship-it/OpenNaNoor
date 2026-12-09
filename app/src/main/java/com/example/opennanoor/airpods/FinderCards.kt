@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,12 +31,33 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 
-/** "Warmer / colder" finder driven by advert signal strength. */
+/**
+ * Signal strength is jumpy (a wall or your body swings it 10-20 dBm), so: a median over 3
+ * readings throws out one-off spikes, then a moving average settles what is left.
+ */
+fun smoothRssi(readings: List<Int>): Double {
+    val w = readings.takeLast(8)
+    if (w.isEmpty()) return Double.NaN
+    val med = if (w.size < 3) w.map { it.toDouble() } else w.windowed(3).map { it.sorted()[1].toDouble() }
+    var e = med.first()
+    for (x in med.drop(1)) e += 0.4 * (x - e)
+    return e
+}
+
+/** "Warmer / colder" finder driven by advert signal strength, with a Geiger-counter beep. */
 @Composable
-fun FinderCard(rssiRecent: List<Int>) {
-    Card(Modifier.fillMaxWidth()) {
+fun FinderCard(rssiRecent: List<Int>, onOpen: () -> Unit = {}) {
+    val ctx = LocalContext.current
+    var beep by remember { mutableStateOf(false) }
+    val smoothed = smoothRssi(rssiRecent)
+    val level = if (smoothed.isNaN()) 0f else ((smoothed + 90) / 60).coerceIn(0.0, 1.0).toFloat()
+
+    GeigerBeep(active = beep && rssiRecent.isNotEmpty(), level = level)
+
+    Card(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Find my AirPods", style = MaterialTheme.typography.titleMedium)
+            Button(onClick = onOpen, modifier = Modifier.fillMaxWidth()) { Text("Open finder") }
             if (rssiRecent.isEmpty()) {
                 Text(
                     "No signal yet. The case and buds only advertise every few seconds, so walk " +
@@ -44,24 +66,97 @@ fun FinderCard(rssiRecent: List<Int>) {
                 )
                 return@Column
             }
-            val now = rssiRecent.takeLast(2).average()
-            val before = rssiRecent.dropLast(2).takeLast(2).takeIf { it.isNotEmpty() }?.average()
-            val level = ((now + 90) / 60).coerceIn(0.0, 1.0).toFloat() // -90 dBm .. -30 dBm
+            val before = smoothRssi(rssiRecent.dropLast(2)).takeIf { rssiRecent.size > 3 && !it.isNaN() }
             val label = when {
-                now > -45 -> "Very close"
-                now > -60 -> "Close"
-                now > -75 -> "Nearby"
+                smoothed > -45 -> "Very close"
+                smoothed > -60 -> "Close"
+                smoothed > -75 -> "Nearby"
                 else -> "Far"
             }
             val trend = when {
                 before == null -> ""
-                now - before > 3 -> "  ·  getting warmer"
-                now - before < -3 -> "  ·  getting colder"
+                smoothed - before > 3 -> "  ·  getting warmer"
+                smoothed - before < -3 -> "  ·  getting colder"
                 else -> ""
             }
             Text(label + trend, style = MaterialTheme.typography.headlineSmall)
             LinearProgressIndicator(progress = { level }, modifier = Modifier.fillMaxWidth())
-            Text("${now.toInt()} dBm", style = MaterialTheme.typography.labelMedium)
+            Text("${smoothed.toInt()} dBm (smoothed)", style = MaterialTheme.typography.labelMedium)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                Text("Beep and vibrate faster as you get closer", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                androidx.compose.material3.Switch(checked = beep, onCheckedChange = { beep = it })
+            }
+        }
+    }
+}
+
+/** Where the phone was when it last heard the AirPods, with a button to open it in Maps. */
+@Composable
+fun LastSeenCard() {
+    val ctx = LocalContext.current
+    LastSeen.load(ctx)
+    val sighting by LastSeen.sighting.collectAsState()
+    var fg by remember { mutableStateOf(LastSeen.hasForegroundLocation(ctx)) }
+    var bg by remember { mutableStateOf(LastSeen.hasBackgroundLocation(ctx)) }
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+    ) { fg = LastSeen.hasForegroundLocation(ctx); bg = LastSeen.hasBackgroundLocation(ctx) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                fg = LastSeen.hasForegroundLocation(ctx); bg = LastSeen.hasBackgroundLocation(ctx)
+            }
+        }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Last seen", style = MaterialTheme.typography.titleMedium)
+            val s = sighting
+            if (s == null) {
+                Text(
+                    "Not recorded yet. Whenever your phone hears the AirPods (or they disconnect) it " +
+                        "saves where you were, so you know where to start looking.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            } else {
+                val ago = android.text.format.DateUtils.getRelativeTimeSpanString(
+                    s.timeMillis, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS,
+                )
+                Text("$ago", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "Within about ${s.accuracyM.toInt().coerceAtLeast(5)} m of %.5f, %.5f".format(s.lat, s.lon),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Button(onClick = {
+                    val uri = Uri.parse("geo:${s.lat},${s.lon}?q=${s.lat},${s.lon}(My AirPods)")
+                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        .onFailure { Toast.makeText(ctx, "No maps app found", Toast.LENGTH_SHORT).show() }
+                }) { Text("Open in Maps") }
+            }
+            if (!fg) {
+                Button(onClick = {
+                    launcher.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+                }) { Text("Allow location") }
+            } else if (!bg) {
+                Text(
+                    "To record it while the app is closed, set Location to \"Allow all the time\" in the app's settings.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedButton(onClick = {
+                    ctx.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }) { Text("Open app settings") }
+            }
         }
     }
 }
