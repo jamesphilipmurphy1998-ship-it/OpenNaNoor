@@ -63,6 +63,7 @@ fun HomeScreen(
     onSetPageRows: (Int) -> Unit,
     isKeyboardEnabled: Boolean,
     onOpenKeyboardPicker: () -> Unit,
+    onOpenAirPods: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Scaffold(
@@ -103,6 +104,25 @@ fun HomeScreen(
                             isEnabled = isKeyboardEnabled,
                             onOpenKeyboardPicker = onOpenKeyboardPicker
                         )
+                    }
+                }
+            }
+
+            item(key = "airpods_page") {
+                Card(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("AirPods", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Battery, case popup, safe volume, finder and ear detection.",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                        TextButton(onClick = onOpenAirPods) { Text("Open") }
                     }
                 }
             }
