@@ -28,7 +28,6 @@ import com.example.opennanoor.core.Permissions
 import com.example.opennanoor.core.Settings
 import com.example.opennanoor.launcher.IconPack
 import com.example.opennanoor.core.Requirement
-import com.example.opennanoor.service.AirPodsMonitor
 import com.example.opennanoor.service.AppMonitorService
 import com.example.opennanoor.service.TintOverlayService
 import com.example.opennanoor.ui.FeatureState
@@ -39,19 +38,6 @@ class MainActivity : ComponentActivity() {
 
     private val requestNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-
-    private val requestBluetoothScan =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) requestBluetoothConnectThenStart()
-        }
-
-    private val requestBluetoothConnect =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) {
-                Settings(this).earPodConnectivity = true
-                AirPodsMonitor.start(this)
-            }
-        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,12 +54,16 @@ class MainActivity : ComponentActivity() {
             requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
-        // Resume scanning across restarts if the feature was already on -
-        // this process being alive at all is what the scan depends on (see
-        // AirPodsMonitor's own doc comment), so a fresh process needs its
-        // own restart of the scan, not just a persisted flag.
-        if (Settings(this).earPodConnectivity) {
-            AirPodsMonitor.start(this)
+        // The AirPods service (popup, safe volume, ear pause) runs whenever its permissions
+        // are granted; it also starts the AirPods link itself.
+        if (com.example.opennanoor.airpods.Prefs.serviceWanted(this) &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                (Permissions.hasPermission(this, Manifest.permission.BLUETOOTH_SCAN) &&
+                    Permissions.hasPermission(this, Manifest.permission.BLUETOOTH_CONNECT)))
+        ) {
+            runCatching {
+                com.example.opennanoor.airpods.AirPodsAssistService.start(this)
+            }
         }
 
         setContent {
@@ -111,7 +101,6 @@ class MainActivity : ComponentActivity() {
                             FeatureCatalog.ID_TINT -> TintOverlayService.running
                             FeatureCatalog.ID_APP_MONITOR -> monitorConnected
                             FeatureCatalog.ID_IOS_ICONS -> settings.iosIconStyle
-                            FeatureCatalog.ID_EARPOD_CONNECTIVITY -> settings.earPodConnectivity
                             else -> false
                         }
                         FeatureState(feature, enabled, granted)
@@ -177,47 +166,6 @@ class MainActivity : ComponentActivity() {
             FeatureCatalog.ID_APP_MONITOR ->
                 startActivity(Permissions.accessibilitySettingsIntent())
 
-            FeatureCatalog.ID_EARPOD_CONNECTIVITY -> setEarPodConnectivity(on)
-        }
-    }
-
-    /**
-     * BLUETOOTH_SCAN only exists from API 31 - below that, BLE scanning
-     * instead gates on the legacy ACCESS_FINE_LOCATION runtime permission
-     * (an Android quirk unrelated to this app wanting location; see the
-     * manifest's own comment). Either way this only flips the setting (and
-     * starts the scan) once permission is actually granted - the request
-     * callback does that, not this function, so a denial leaves the
-     * feature off rather than silently on without the access it needs.
-     */
-    private fun setEarPodConnectivity(on: Boolean) {
-        if (!on) {
-            Settings(this).earPodConnectivity = false
-            AirPodsMonitor.stop(this)
-            return
-        }
-        val scanPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Manifest.permission.BLUETOOTH_SCAN
-        } else {
-            Manifest.permission.ACCESS_FINE_LOCATION
-        }
-        if (Permissions.hasPermission(this, scanPermission)) {
-            requestBluetoothConnectThenStart()
-        } else {
-            requestBluetoothScan.launch(scanPermission)
-        }
-    }
-
-    /** BLUETOOTH_CONNECT is pre-API 31's plain BLUETOOTH permission (already install-time
-     *  granted, see the manifest), so there's nothing to request below S. */
-    private fun requestBluetoothConnectThenStart() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-            Permissions.hasPermission(this, Manifest.permission.BLUETOOTH_CONNECT)
-        ) {
-            Settings(this).earPodConnectivity = true
-            AirPodsMonitor.start(this)
-        } else {
-            requestBluetoothConnect.launch(Manifest.permission.BLUETOOTH_CONNECT)
         }
     }
 

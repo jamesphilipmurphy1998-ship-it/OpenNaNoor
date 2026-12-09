@@ -29,20 +29,12 @@ object FeatureCatalog {
     const val ID_TINT = "screen_tint"
     const val ID_APP_MONITOR = "app_monitor"
     const val ID_IOS_ICONS = "ios_icons"
-    const val ID_EARPOD_CONNECTIVITY = "earpod_connectivity"
 
     val all = listOf(
         Feature(
             id = ID_IOS_ICONS,
             title = "iOS home screen",
             description = "Apple-style icons, pages, dock, folders and the way apps move - the whole OpenNaNoor home screen experience in one switch.",
-            requirement = Requirement.NONE,
-            available = true
-        ),
-        Feature(
-            id = ID_EARPOD_CONNECTIVITY,
-            title = "EarPod connectivity",
-            description = "Reads AirPods' own Bluetooth status broadcasts for in-ear detection and per-bud/case battery, the way an iPhone does.",
             requirement = Requirement.NONE,
             available = true
         ),
