@@ -220,6 +220,9 @@ class AirPodsAssistService : Service() {
                         modeHistory.addLast(t to st.noiseMode)
                         while (modeHistory.size > 1 && t - modeHistory.first().first > 30_000) modeHistory.removeFirst()
                     }
+                    Prefs.updatePodFingerprint(
+                        this@AirPodsAssistService, st.leftBattery?.percent, st.rightBattery?.percent, st.caseBattery?.percent,
+                    )
                     onEarChanged(st.inEarCount)
                     if (overlay.isShowing && (st.leftBattery != null || st.rightBattery != null)) {
                         overlay.update(fromMonitor(st))
@@ -286,6 +289,7 @@ class AirPodsAssistService : Service() {
                 Log.d(TAG, "  no popup: buds weren't just in the case (armed=$popupArmed)")
                 return
             }
+            if (budsKnownOutOfCase()) { Log.d(TAG, "  no popup: pods report no bud in the case"); return }
             lastPopup = now
             popupArmed = false
             // Show instantly with the last known battery (or dashes); live adverts update it.
@@ -400,7 +404,7 @@ class AirPodsAssistService : Service() {
             if (overlay.isShowing) {
                 overlay.update(s)
                 popupPending = false
-            } else if (popupPending && popupArmed && close && now - lastPopup > COOLDOWN_MS) {
+            } else if (popupPending && popupArmed && close && now - lastPopup > COOLDOWN_MS && !budsKnownOutOfCase()) {
                 popupPending = false
                 popupArmed = false
                 lastPopup = now
@@ -428,6 +432,15 @@ class AirPodsAssistService : Service() {
         if (paired.isEmpty()) return false
         val fam = s.model.family ?: return true
         return paired.any { family(it) == fam }
+    }
+
+    /**
+     * The pods' own link says exactly where the buds are. If it is up and reports no bud in the
+     * case, they're out being used (or lying about), so a "case opened" popup would be wrong.
+     */
+    private fun budsKnownOutOfCase(): Boolean {
+        val st = AirPodsMonitor.status.value ?: return false
+        return st.inCaseCount == 0
     }
 
     private fun showPopup(s: AirPodsState) {

@@ -58,7 +58,15 @@ import kotlinx.coroutines.delay
 private enum class FindTarget(val label: String) { CASE("CASE"), LEFT("LEFT"), RIGHT("RIGHT") }
 
 /** Rough metres from signal strength: -59 dBm is about 1 m, and it falls off roughly 25 dB per decade. */
-fun estimateMetres(smoothedDbm: Double): Double = 10.0.pow((-59.0 - smoothedDbm) / 25.0)
+fun estimateMetres(smoothedDbm: Double, ref1m: Int = -59): Double = 10.0.pow((ref1m - smoothedDbm) / 22.0)
+
+/** Honest precision: signal-based distance is only good to about half a metre up close, a few metres far out. */
+private fun roundDistance(m: Double): String = when {
+    m < 0.5 -> "<0.5"
+    m < 5 -> "%.1f".format(Math.round(m * 2) / 2.0)
+    m < 30 -> "%.0f".format(Math.round(m).toDouble())
+    else -> "30+"
+}
 
 /** Geiger-counter beep + buzz on the phone; faster the higher [level] (0..1). */
 @Composable
@@ -87,7 +95,7 @@ fun GeigerBeep(active: Boolean, level: Float) {
  * RIGHT pick what you're hunting for and CHOOSE starts / stops the search. The centre button exits.
  */
 @Composable
-fun FinderScreen(rssiRecent: List<Int>, connected: Boolean, onClose: () -> Unit) {
+fun FinderScreen(rssiRecent: List<Int>, filteredDbm: Double?, locked: Boolean, signalSeq: Int, connected: Boolean, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -97,14 +105,41 @@ fun FinderScreen(rssiRecent: List<Int>, connected: Boolean, onClose: () -> Unit)
         onDispose { view.keepScreenOn = false }
     }
 
+    // Direction: file each new reading under the compass heading it was taken at.
+    val heading by rememberHeading()
+    val direction = remember { DirectionFinder() }
+    var dirResult by remember { mutableStateOf<DirectionFinder.Result?>(null) }
+    LaunchedEffect(signalSeq) {
+        val h = heading
+        val r = rssiRecent.lastOrNull()
+        if (h != null && r != null && signalSeq > 0) {
+            val now = System.currentTimeMillis()
+            direction.add(h, r, now)
+            dirResult = direction.result(now)
+        }
+    }
+
     var target by remember { mutableStateOf(FindTarget.CASE) }
     var running by remember { mutableStateOf(false) }
     var loudJob by remember { mutableStateOf<Job?>(null) }
     var confirmSide by remember { mutableStateOf<BeepSide?>(null) }
 
-    val smoothed = smoothRssi(rssiRecent)
-    val hasSignal = rssiRecent.isNotEmpty() && !smoothed.isNaN()
-    val metres = if (hasSignal) estimateMetres(smoothed) else null
+    val smoothed = filteredDbm ?: Double.NaN
+    // While the AirPods are connected they stop broadcasting, so anything we still hear is some
+    // other device and would show a bogus distance.
+    val ownSignal = !connected || (!smoothed.isNaN() && smoothed > -75)
+    val hasSignal = locked && !smoothed.isNaN() && ownSignal
+    val rawMetres = if (hasSignal) estimateMetres(smoothed, Prefs.finderRef1m(ctx)) else null
+    // Glide toward the new estimate instead of jumping, so the LCD doesn't flicker 1 m -> 11 m.
+    var shown by remember { mutableStateOf<Double?>(null) }
+    LaunchedEffect(rawMetres) {
+        shown = when {
+            rawMetres == null -> null
+            shown == null -> rawMetres
+            else -> shown!! + 0.3 * (rawMetres - shown!!)
+        }
+    }
+    val metres = shown
     val level = if (hasSignal) ((smoothed + 90) / 60).coerceIn(0.0, 1.0).toFloat() else 0f
 
     // The loud bud beep covers LEFT/RIGHT when the pods are connected; otherwise the phone ticks.
@@ -175,17 +210,48 @@ fun FinderScreen(rssiRecent: List<Int>, connected: Boolean, onClose: () -> Unit)
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.End) {
                         Text(
-                            metres?.let { if (it >= 30) "30+" else if (it < 10) "%.1f".format(it) else "%.0f".format(it) } ?: "--.-",
+                            metres?.let { roundDistance(it) } ?: "--.-",
                             color = Color(0xFF1F221C), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 72.sp,
                         )
                         Text(" m", color = Color(0xFF1F221C), fontFamily = FontFamily.Monospace, fontSize = 26.sp, modifier = Modifier.padding(bottom = 12.dp))
+                    }
+                    // direction arrow
+                    val dr = dirResult
+                    val h = heading
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Canvas(Modifier.size(56.dp)) {
+                            val c = Offset(size.width / 2, size.height / 2)
+                            drawCircle(Color(0xFF2B2E28), size.width / 2 - 2.dp.toPx(), c, style = Stroke(2.dp.toPx()))
+                            if (dr != null && h != null && dr.contrastDb >= 4) {
+                                val a = Math.toRadians((dr.bearingDeg - h).toDouble())
+                                val len = size.width / 2 - 8.dp.toPx()
+                                val tip = Offset(c.x + (len * kotlin.math.sin(a)).toFloat(), c.y - (len * kotlin.math.cos(a)).toFloat())
+                                drawLine(Color(0xFF1F221C), c, tip, 5.dp.toPx())
+                                drawCircle(Color(0xFF1F221C), 7.dp.toPx(), tip)
+                            }
+                        }
+                        Text(
+                            when {
+                                h == null -> "  NO COMPASS"
+                                dr == null -> "  TURN SLOWLY ON THE SPOT"
+                                dr.contrastDb < 4 -> "  NO CLEAR DIRECTION YET"
+                                else -> "  THIS WAY"
+                            },
+                            color = Color(0xFF2B2E28), fontFamily = FontFamily.Monospace, fontSize = 13.sp,
+                        )
                     }
                     // signal bar
                     Box(Modifier.fillMaxWidth().height(10.dp).border(2.dp, Color(0xFF2B2E28))) {
                         Box(Modifier.fillMaxWidth(level).height(10.dp).background(Color(0xFF2B2E28)))
                     }
                     Text(
-                        if (hasSignal) "${smoothed.toInt()} dBm  ·  estimate" else "NO SIGNAL - WALK AROUND",
+                        when {
+                            hasSignal -> "${smoothed.toInt()} dBm  ·  estimate"
+                            connected -> "CONNECTED - NO BROADCAST. USE LEFT/RIGHT BEEP"
+                            !locked && Prefs.podFingerprint(ctx) != null -> "LISTENING FOR YOUR AIRPODS..."
+                            !locked -> "LISTENING... CONNECT AIRPODS ONCE SO I KNOW THEM"
+                            else -> "NO SIGNAL - WALK AROUND"
+                        },
                         color = Color(0xFF2B2E28), fontFamily = FontFamily.Monospace, fontSize = 12.sp,
                     )
                 }

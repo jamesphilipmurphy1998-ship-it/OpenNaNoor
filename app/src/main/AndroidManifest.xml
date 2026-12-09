@@ -77,6 +77,21 @@
         </activity>
 
 
+        <!-- "Find My": a second app icon that opens straight into the AirPods finder. -->
+        <activity
+            android:name=".airpods.FindMyActivity"
+            android:exported="true"
+            android:label="Find My"
+            android:icon="@mipmap/ic_findmy"
+            android:roundIcon="@mipmap/ic_findmy"
+            android:taskAffinity="com.example.opennanoor.findmy"
+            android:theme="@style/Theme.OpenNaNoor">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".launcher.LauncherActivity"
             android:exported="true"

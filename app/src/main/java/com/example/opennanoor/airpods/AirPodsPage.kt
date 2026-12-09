@@ -84,7 +84,7 @@ fun AirPodsScreen(onBack: () -> Unit, vm: AirPodsViewModel = viewModel()) {
     }
 
     if (showFinder) {
-        FinderScreen(ui.rssiRecent, ui.pairedAirPods.any { it.connected }) { showFinder = false }
+        FinderScreen(ui.rssiRecent, ui.filteredDbm, ui.locked, ui.signalSeq, ui.pairedAirPods.any { it.connected }) { showFinder = false }
         return
     }
 

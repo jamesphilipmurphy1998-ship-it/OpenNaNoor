@@ -31,17 +31,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 
-/**
- * Signal strength is jumpy (a wall or your body swings it 10-20 dBm), so: a median over 3
- * readings throws out one-off spikes, then a moving average settles what is left.
- */
+/** Signal strength is jumpy (a wall or your body swings it 10-20 dBm); this settles it. */
 fun smoothRssi(readings: List<Int>): Double {
-    val w = readings.takeLast(8)
+    val w = readings.takeLast(14)
     if (w.isEmpty()) return Double.NaN
-    val med = if (w.size < 3) w.map { it.toDouble() } else w.windowed(3).map { it.sorted()[1].toDouble() }
-    var e = med.first()
-    for (x in med.drop(1)) e += 0.4 * (x - e)
-    return e
+    // Radio fading only ever makes a reading look WEAKER than the truth in short bursts, so the
+    // stronger half of the recent readings is the better guide to where the AirPods really are.
+    val strongHalf = w.sortedDescending().take((w.size + 1) / 2)
+    return strongHalf.average()
 }
 
 /** "Warmer / colder" finder driven by advert signal strength, with a Geiger-counter beep. */

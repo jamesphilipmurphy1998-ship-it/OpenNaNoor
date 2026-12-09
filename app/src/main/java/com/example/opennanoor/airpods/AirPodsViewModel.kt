@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.opennanoor.airpods.AirPodsScanner
 import com.example.opennanoor.airpods.AirPodsState
+import com.example.opennanoor.airpods.AirPodsModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +29,11 @@ data class UiState(
     val airPods: AirPodsState? = null,
     /** Last few advert signal strengths (dBm), newest last. Drives the finder. */
     val rssiRecent: List<Int> = emptyList(),
+    /** Kalman-filtered strength of the locked AirPods (dBm), or null before a lock. */
+    val filteredDbm: Double? = null,
+    val locked: Boolean = false,
+    /** Counts accepted adverts from the user's AirPods; changes on every new reading. */
+    val signalSeq: Int = 0,
     val pairedAirPods: List<PairedDevice> = emptyList(),
     val error: String? = null,
 )
@@ -92,7 +98,7 @@ class AirPodsViewModel(app: Application) : AndroidViewModel(app) {
                     delay(2_000)
                     val seen = _state.value.airPods?.seenAtMillis ?: continue
                     if (SystemClock.elapsedRealtime() - seen > STALE_MS) {
-                        _state.update { it.copy(airPods = null, rssiRecent = emptyList()) }
+                        _state.update { it.copy(airPods = null, rssiRecent = emptyList(), filteredDbm = null) }
                     }
                 }
             }
@@ -101,7 +107,8 @@ class AirPodsViewModel(app: Application) : AndroidViewModel(app) {
                 .collect { found ->
                     _state.update { cur ->
                         LastSeen.record(getApplication(), found.rssi)
-                        val base = cur.copy(rssiRecent = (cur.rssiRecent + found.rssi).takeLast(10))
+                        val snap = tracker.ingest(found)
+                        val base = cur.copy(rssiRecent = snap.recent, filteredDbm = snap.filteredDbm, locked = snap.locked, signalSeq = snap.seq)
                         // Keep the strongest (closest) pair when several are in range.
                         val keep = cur.airPods
                         val replace = keep == null ||
@@ -112,6 +119,26 @@ class AirPodsViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
         }
+    }
+
+    private val tracker = PodTracker({ pairedName() }, { Prefs.podFingerprint(getApplication()) })
+
+    @SuppressLint("MissingPermission")
+    private fun pairedName(): String? =
+        adapter?.bondedDevices.orEmpty().mapNotNull { it.name }.firstOrNull { it.contains("airpods", ignoreCase = true) }
+
+    /** LOCK: pin the finder to the AirPods held against the phone and learn the 1 m reference from it. */
+    fun lockOnPods(): Boolean {
+        val held = tracker.lockNow(SystemClock.elapsedRealtime()) ?: return false
+        // Held right at the phone; measured on real hardware the signal is only ~10 dB weaker at 1 m
+        // (near-field readings flatten out), and the stored value is clamped to a sane range.
+        Prefs.setFinderRef1m(getApplication(), (held - 10).toInt())
+        refreshTrack(tracker.ingest(AirPodsState("", AirPodsModel.UNKNOWN, PodBattery(null,false), PodBattery(null,false), PodBattery(null,false), 0, 0)))
+        return true
+    }
+
+    private fun refreshTrack(snap: PodTracker.Snapshot) {
+        _state.update { it.copy(rssiRecent = snap.recent, filteredDbm = snap.filteredDbm, locked = snap.locked, signalSeq = snap.seq) }
     }
 
     @SuppressLint("MissingPermission")
@@ -151,5 +178,6 @@ class AirPodsViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val STALE_MS = 15_000L
+        const val SOURCE_WINDOW_MS = 20_000L
     }
 }

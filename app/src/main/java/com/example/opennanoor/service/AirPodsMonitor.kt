@@ -31,6 +31,8 @@ data class AirPodsStatus(
     /** The AAP channel reports "primary"/"secondary" pod, not physically left/right, so this is
      *  how many are currently in an ear - enough to drive pause/resume - not which side. */
     val inEarCount: Int = 0,
+    /** How many buds the pods say are sitting in the charging case (ear state 0x02). */
+    val inCaseCount: Int = 0,
     /** Listening mode the pods report: 1 off, 2 noise cancellation, 3 transparency, 4 adaptive. */
     val noiseMode: Int? = null
 )
@@ -231,7 +233,8 @@ object AirPodsMonitor {
         when (packet[4].toInt() and 0xFF) {
             OPCODE_BATTERY -> parseBattery(packet)?.let { _status.value = it }
             OPCODE_EAR -> parseEar(packet)?.let { earCount ->
-                _status.value = (_status.value ?: AirPodsStatus()).copy(inEarCount = earCount)
+                val inCase = if (packet.size >= 8) packet.slice(6..7).count { (it.toInt() and 0xFF) == 0x02 } else 0
+                _status.value = (_status.value ?: AirPodsStatus()).copy(inEarCount = earCount, inCaseCount = inCase)
             }
             OPCODE_STEM_PRESS -> if (packet.size >= 8) {
                 _stemPresses.tryEmit(StemPress(packet[6].toInt() and 0xFF, packet[7].toInt() and 0xFF))
