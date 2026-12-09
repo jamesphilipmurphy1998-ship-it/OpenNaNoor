@@ -39,8 +39,18 @@ class MainActivity : ComponentActivity() {
     private val requestNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    /** Set when the case popup is tapped; the composition then jumps to the AirPods page. */
+    private val openAirPodsRequest = mutableStateOf(false)
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_OPEN_AIRPODS, false)) openAirPodsRequest.value = true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.getBooleanExtra(EXTRA_OPEN_AIRPODS, false) == true) openAirPodsRequest.value = true
         enableEdgeToEdge(
             statusBarStyle = androidx.activity.SystemBarStyle.light(
                 android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT
@@ -70,6 +80,12 @@ class MainActivity : ComponentActivity() {
             OpenNaNoorTheme {
                 val context = LocalContext.current
                 var showAirPods by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                androidx.compose.runtime.LaunchedEffect(openAirPodsRequest.value) {
+                    if (openAirPodsRequest.value) {
+                        showAirPods = true
+                        openAirPodsRequest.value = false
+                    }
+                }
                 if (showAirPods) {
                     com.example.opennanoor.airpods.AirPodsScreen(onBack = { showAirPods = false })
                     return@OpenNaNoorTheme
@@ -209,6 +225,8 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        const val EXTRA_OPEN_AIRPODS = "open_airpods"
+
         /** Warm amber at low alpha - visible but not obstructive. */
         private const val TINT_COLOR = 0x33FF9500
 

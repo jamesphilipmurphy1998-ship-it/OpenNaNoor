@@ -50,7 +50,7 @@ class AirPodsOverlay(private val context: Context) {
             setViewTreeSavedStateRegistryOwner(owner)
             setContent {
                 OpenNaNoorTheme {
-                    current.value?.let { PodsPopup(it, Modifier.clickable { dismiss() }) }
+                    current.value?.let { PodsPopup(it, Modifier.clickable { openApp() }) }
                 }
             }
         }
@@ -66,6 +66,21 @@ class AirPodsOverlay(private val context: Context) {
         view = v
         android.util.Log.d("AirPodsAssist", "overlay added to window")
         handler.postDelayed({ dismiss() }, durationMs)
+    }
+
+    /** Tap on the card: close it and open the AirPods page in the app. */
+    private fun openApp() {
+        dismiss()
+        runCatching {
+            context.startActivity(
+                android.content.Intent(context, com.example.opennanoor.MainActivity::class.java)
+                    .putExtra(com.example.opennanoor.MainActivity.EXTRA_OPEN_AIRPODS, true)
+                    .addFlags(
+                        android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                            android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
+            )
+        }
     }
 
     fun dismiss() {
