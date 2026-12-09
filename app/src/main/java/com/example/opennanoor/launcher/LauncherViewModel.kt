@@ -2,6 +2,7 @@ package com.example.opennanoor.launcher
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -123,8 +124,30 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(LauncherUiState())
     val state: StateFlow<LauncherUiState> = _state.asStateFlow()
 
+    // Reload as soon as an app is installed (or removed), so a new app lands on the home
+    // screen straight away instead of only the next time the launcher restarts.
+    private val packageReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: android.content.Intent) {
+            if (intent.action == android.content.Intent.ACTION_PACKAGE_ADDED &&
+                intent.getBooleanExtra(android.content.Intent.EXTRA_REPLACING, false)
+            ) return // an update, not a new app
+            refresh()
+        }
+    }
+
     init {
         refresh()
+        val filter = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_PACKAGE_ADDED)
+            addAction(android.content.Intent.ACTION_PACKAGE_REMOVED)
+            addDataScheme("package")
+        }
+        app.registerReceiver(packageReceiver, filter)
+    }
+
+    override fun onCleared() {
+        runCatching { getApplication<Application>().unregisterReceiver(packageReceiver) }
+        super.onCleared()
     }
 
     fun refresh() {
@@ -171,7 +194,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
 
-                val layout = HomeLayout.load(context, byComponent.keys)
+                val loadedLayout = HomeLayout.load(context, byComponent.keys)
+                val layoutWasSaved = loadedLayout != null
+                val layout = loadedLayout
                     ?: HomeLayout.default(apps, columns, rows).also { HomeLayout.save(context, it) }
 
                 val resolvedPages = layout.pages.map { page -> page.mapNotNull(::resolve) }
@@ -198,8 +223,19 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 // is also true takes the full-refresh path instead).
                 val widgetCountByPage = settings.widgetPlacements.groupingBy { it.page }
                     .fold(0) { acc, p -> acc + p.rowSpan }
+                // A newly installed app goes on the FIRST page that has a free slot (a new
+                // page only when every page is full), so it shows up on the home screen
+                // straight away instead of at the very end.
+                val withNew = resolvedPages.map { it.toMutableList() }.toMutableList()
+                for (component in unplaced) {
+                    val item = icons[component] ?: continue
+                    val target = withNew.indices.firstOrNull { i ->
+                        withNew[i].size < pageCapacityFor(i, columns, rows, (widgetCountByPage[i] ?: 0))
+                    }
+                    if (target != null) withNew[target].add(item) else withNew.add(mutableListOf(item))
+                }
                 val pages = chunkIntoPages(
-                    resolvedPages.flatten() + unplaced.mapNotNull { icons[it] }, columns, rows, widgetCountByPage
+                    withNew.flatten(), columns, rows, widgetCountByPage
                 )
 
                 Loaded(
@@ -208,7 +244,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                     allApps = apps.mapNotNull { icons[it.component] },
                     packs = packs,
                     packActive = pack != null,
-                    widgetCountByPage = widgetCountByPage
+                    widgetCountByPage = widgetCountByPage,
+                    placedNewApps = unplaced.isNotEmpty() && layoutWasSaved
                 )
             }
             _state.value = LauncherUiState(
@@ -225,6 +262,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 openFolderId = _state.value.openFolderId,
                 loading = false
             )
+            // Remember where a newly installed app was put so it stays there.
+            if (result.placedNewApps) persist(result.pages, result.dock)
         }
     }
 
@@ -788,7 +827,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val allApps: List<HomeItem.AppItem>,
         val packs: List<IconPackInfo>,
         val packActive: Boolean,
-        val widgetCountByPage: Map<Int, Int>
+        val widgetCountByPage: Map<Int, Int>,
+        val placedNewApps: Boolean = false
     )
 
     private companion object {
