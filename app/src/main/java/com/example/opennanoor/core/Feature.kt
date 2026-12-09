@@ -47,20 +47,6 @@ object FeatureCatalog {
             available = true
         ),
         Feature(
-            id = "earpod_pause_resume",
-            title = "Pause on ear removal",
-            description = "Take one AirPod out and playback pauses; put it back and it resumes - same as an iPhone.",
-            requirement = Requirement.NONE,
-            available = false
-        ),
-        Feature(
-            id = "earpod_case_popup",
-            title = "Case-open battery popup",
-            description = "Opening the AirPods case near the phone pops up a card with bud and case battery, like the iOS connect animation.",
-            requirement = Requirement.NONE,
-            available = false
-        ),
-        Feature(
             id = ID_TINT,
             title = "Screen tint",
             description = "Draws a colour layer over the whole screen. Warmth, dimming below system minimum, or a colour wash.",
