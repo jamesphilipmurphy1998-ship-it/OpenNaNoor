@@ -165,6 +165,7 @@ internal fun ControlCenterPanel(
                 FlashlightToggle()
                 BrightnessSlider()
                 NowPlayingRow()
+                VolumeSlider()
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     WifiStatusButton(modifier = Modifier.weight(1f))
                     BluetoothStatusButton(modifier = Modifier.weight(1f))
@@ -688,6 +689,47 @@ private fun NowPlayingRow() {
                 )
             }
         }
+    }
+}
+
+/**
+ * Media volume. Reads and sets the music stream directly, and watches system
+ * settings so it follows the hardware buttons and other apps while open.
+ */
+@Composable
+private fun VolumeSlider() {
+    val context = LocalContext.current
+    val audio = remember { context.getSystemService(android.media.AudioManager::class.java) }
+    val max = remember { audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+    fun read() = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / max
+    var value by remember { mutableFloatStateOf(read()) }
+    DisposableEffect(context) {
+        val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                value = read()
+            }
+        }
+        context.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, observer)
+        onDispose { context.contentResolver.unregisterContentObserver(observer) }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Text("Volume", color = controlCenterContentColor, style = MaterialTheme.typography.bodySmall)
+        Slider(
+            value = value,
+            onValueChange = {
+                value = it
+                audio.setStreamVolume(
+                    android.media.AudioManager.STREAM_MUSIC,
+                    (it * max).toInt().coerceIn(0, max),
+                    0
+                )
+            },
+            colors = SliderDefaults.colors(
+                thumbColor = controlCenterContentColor,
+                activeTrackColor = controlCenterContentColor.copy(alpha = 0.8f),
+                inactiveTrackColor = controlCenterContentColor.copy(alpha = 0.25f)
+            )
+        )
     }
 }
 
