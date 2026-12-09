@@ -15,6 +15,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -54,7 +55,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = androidx.activity.SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = androidx.activity.SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT
+            )
+        )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -71,6 +79,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             OpenNaNoorTheme {
                 val context = LocalContext.current
+                var showAirPods by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                if (showAirPods) {
+                    com.example.opennanoor.airpods.AirPodsScreen(onBack = { showAirPods = false })
+                    return@OpenNaNoorTheme
+                }
 
                 // The special permissions are granted in system settings, so we
                 // re-read them every time this screen comes back to the front.
@@ -132,6 +145,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onGrant = { requirement -> openSettingsFor(requirement) },
                     isKeyboardEnabled = remember(epoch) { isNanoorKeyboardEnabled(context) },
+                    onOpenAirPods = { showAirPods = true },
                     onOpenKeyboardPicker = {
                         if (isNanoorKeyboardEnabled(context)) {
                             val imm = getSystemService(InputMethodManager::class.java)
