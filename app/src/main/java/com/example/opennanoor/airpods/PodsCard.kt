@@ -41,7 +41,7 @@ fun PodsPopup(state: AirPodsState, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Ring(label: String, battery: PodBattery) {
+fun Ring(label: String, battery: PodBattery) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
             CircularProgressIndicator(

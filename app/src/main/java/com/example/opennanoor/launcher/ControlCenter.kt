@@ -26,6 +26,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -826,6 +827,7 @@ private fun RotationLockButton(modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SystemPanelButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -837,13 +839,14 @@ private fun SystemPanelButton(
     // BluetoothStatusButton), matching the Airplane tile's own on/off look
     // without actually being able to flip either from here.
     on: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     Column(
         modifier
             .clip(RoundedCornerShape(16.dp))
             .background(if (on) Color.Black.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.05f))
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -935,7 +938,12 @@ private fun BluetoothStatusButton(modifier: Modifier = Modifier) {
         )
         onDispose { context.unregisterReceiver(receiver) }
     }
-    SystemPanelButton(icon = Icons.Filled.Bluetooth, label = "Bluetooth", modifier = modifier, on = on) {
+    var showAirPods by remember { mutableStateOf(false) }
+    if (showAirPods) com.example.opennanoor.airpods.AirPodsQuickCard { showAirPods = false }
+    SystemPanelButton(
+        icon = Icons.Filled.Bluetooth, label = "Bluetooth", modifier = modifier, on = on,
+        onLongClick = { showAirPods = true }
+    ) {
         context.startActivity(
             Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )

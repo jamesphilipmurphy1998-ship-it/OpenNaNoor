@@ -27,7 +27,9 @@ data class AirPodsStatus(
     val caseBattery: PodBattery? = null,
     /** The AAP channel reports "primary"/"secondary" pod, not physically left/right, so this is
      *  how many are currently in an ear - enough to drive pause/resume - not which side. */
-    val inEarCount: Int = 0
+    val inEarCount: Int = 0,
+    /** Listening mode the pods report: 1 off, 2 noise cancellation, 3 transparency, 4 adaptive. */
+    val noiseMode: Int? = null
 )
 
 /**
@@ -56,6 +58,8 @@ object AirPodsMonitor {
     private val PACKET_HEADER = byteArrayOf(0x04, 0x00, 0x04, 0x00)
     private const val OPCODE_BATTERY = 0x04
     private const val OPCODE_EAR = 0x06
+    private const val OPCODE_CONTROL = 0x09
+    private const val CONTROL_LISTENING_MODE = 0x0D
 
     // The three packets a client sends right after the socket opens: handshake, then which
     // notifications to subscribe to, then an explicit request for them - AirPods occasionally miss
@@ -99,6 +103,19 @@ object AirPodsMonitor {
                 delay(backoffMs)
                 backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
             }
+        }
+    }
+
+    /** Ask the AirPods to switch listening mode (1 off, 2 noise cancellation, 3 transparency,
+     *  4 adaptive). The pods echo the change back, which updates [status]. */
+    fun setNoiseMode(mode: Int) {
+        if (mode !in 1..4) return
+        val out = socket?.outputStream ?: return
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                out.write(PACKET_HEADER + byteArrayOf(0x09, 0x00, CONTROL_LISTENING_MODE.toByte(), mode.toByte(), 0x00, 0x00, 0x00))
+                out.flush()
+            }.onFailure { Log.w(TAG, "set noise mode failed: ${it.message}") }
         }
     }
 
@@ -189,6 +206,12 @@ object AirPodsMonitor {
             OPCODE_BATTERY -> parseBattery(packet)?.let { _status.value = it }
             OPCODE_EAR -> parseEar(packet)?.let { earCount ->
                 _status.value = (_status.value ?: AirPodsStatus()).copy(inEarCount = earCount)
+            }
+            OPCODE_CONTROL -> if (packet.size >= 8 && (packet[6].toInt() and 0xFF) == CONTROL_LISTENING_MODE) {
+                val mode = packet[7].toInt() and 0xFF
+                if (mode in 1..4) {
+                    _status.value = (_status.value ?: AirPodsStatus()).copy(noiseMode = mode)
+                }
             }
         }
     }
