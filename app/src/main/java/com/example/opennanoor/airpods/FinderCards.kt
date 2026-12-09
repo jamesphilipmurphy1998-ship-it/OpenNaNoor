@@ -254,3 +254,38 @@ fun AutoTransparencyCard() {
         }
     }
 }
+
+@androidx.compose.runtime.Composable
+fun AutoDisconnectCard() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var enabled by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(Prefs.autoDisconnect(ctx))
+    }
+    androidx.compose.material3.Card(androidx.compose.ui.Modifier.fillMaxWidth()) {
+        androidx.compose.foundation.layout.Column(
+            androidx.compose.ui.Modifier.padding(16.dp),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        ) {
+            androidx.compose.foundation.layout.Row(
+                androidx.compose.ui.Modifier.fillMaxWidth(),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.Text(
+                    "Disconnect when both buds are out",
+                    style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+                    modifier = androidx.compose.ui.Modifier.weight(1f),
+                )
+                androidx.compose.material3.Switch(checked = enabled, onCheckedChange = {
+                    enabled = it
+                    Prefs.setAutoDisconnect(ctx, it)
+                })
+            }
+            androidx.compose.material3.Text(
+                "Both buds out for 5 seconds disconnects the AirPods, so audio you start afterwards " +
+                    "plays from the phone. Put one bud back in and they reconnect, then playback resumes.",
+                style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}

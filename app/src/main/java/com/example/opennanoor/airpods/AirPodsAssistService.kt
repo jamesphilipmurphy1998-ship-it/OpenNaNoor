@@ -108,6 +108,14 @@ class AirPodsAssistService : Service() {
             pausedByEar = true
             mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
         }
+        // We dropped the audio link while they were out: one bud going back in is enough to
+        // bring it back. Resume only after A2DP is up again (see aclReceiver), or the music
+        // would start on the phone.
+        if (disconnectedByUs && inCount >= 1 && !reconnecting) {
+            Log.d(TAG, "a bud back in -> reconnect audio (play waits for both buds)")
+            reconnecting = true
+            AirPodsConnector.connect(this) { Log.d(TAG, "reconnect -> $it") }
+        }
         if (both && !wasBothInEar) {
             Log.d(TAG, "both buds in ear")
             if (SystemClock.elapsedRealtime() - lastConnectAt < JUST_CONNECTED_MS) {
@@ -121,15 +129,20 @@ class AirPodsAssistService : Service() {
                 }
                 savedNoiseMode = null
             }
-            if (disconnectedByUs) {
-                // We dropped the audio link while they were out: bring it back, then resume once
-                // A2DP is up again (see aclReceiver), or the music would start on the phone.
-                Log.d(TAG, "both buds in -> reconnect audio before resuming")
+            if (reconnecting) {
+                // Second bud in before the audio is back: play as soon as it is (see aclReceiver).
                 resumeAfterReconnect = true
-                AirPodsConnector.connect(this) { Log.d(TAG, "reconnect -> $it") }
-                scope.launch {
+                reconnectJob?.cancel()
+                reconnectJob = scope.launch {
                     delay(RECONNECT_TIMEOUT_MS)
-                    if (resumeAfterReconnect) resumeIfPaused()
+                    if (reconnecting) {
+                        // Audio never came back to the pods: stay paused rather than play on the phone.
+                        Log.d(TAG, "reconnect timed out -> staying paused")
+                        reconnecting = false
+                        resumeAfterReconnect = false
+                        disconnectedByUs = false
+                        pausedByEar = false
+                    }
                 }
             } else if ((pausedByEar || FindBeeper.pausedByBeep) && !FindBeeper.active) {
                 pausedByEar = false
@@ -140,9 +153,11 @@ class AirPodsAssistService : Service() {
         }
         // Both buds out for 5 s: the media is already paused above; now drop the AirPods so that
         // pressing play on the phone plays from the phone speaker instead of the idle buds.
-        removedJob?.cancel()
-        removedJob = null
-        if (inCount == 0) {
+        // Started once per removal (not restarted by every status update while both stay out).
+        if (inCount > 0) {
+            removedJob?.cancel()
+            removedJob = null
+        } else if (removedJob?.isActive != true && !disconnectedByUs && Prefs.autoDisconnect(this)) {
             removedJob = scope.launch {
                 delay(BOTH_OUT_DISCONNECT_MS)
                 Log.d(TAG, "both buds out for ${BOTH_OUT_DISCONNECT_MS}ms -> disconnect")
@@ -157,8 +172,12 @@ class AirPodsAssistService : Service() {
     private var removedJob: Job? = null
     private var disconnectedByUs = false
     private var resumeAfterReconnect = false
+    private var reconnectJob: Job? = null
+    private var reconnecting = false // audio reconnect requested, A2DP not up yet
 
     private fun resumeIfPaused() {
+        reconnectJob?.cancel()
+        reconnecting = false
         resumeAfterReconnect = false
         disconnectedByUs = false
         if ((pausedByEar || FindBeeper.pausedByBeep) && !FindBeeper.active) {
@@ -226,12 +245,28 @@ class AirPodsAssistService : Service() {
                     AirPodsMonitor.wake()
                     lastConnectAt = now
                     VolumeGuard.capOnConnect(this@AirPodsAssistService)
-                    if (resumeAfterReconnect) scope.launch { delay(800); resumeIfPaused() }
+                    val wasReconnecting = reconnecting
+                    reconnectJob?.cancel()
+                    reconnecting = false
+                    disconnectedByUs = false
+                    // Both buds already in: play now. Otherwise stay paused; the second bud
+                    // going in resumes through the normal path.
+                    if (resumeAfterReconnect || (wasReconnecting && prevInCount == 2)) {
+                        scope.launch { delay(800); resumeIfPaused() }
+                    }
+                } else if (i.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == BluetoothProfile.STATE_DISCONNECTED) {
+                    // Not our doing (case closed, out of range): nothing of ours to undo.
+                    if (!disconnectedByUs && !reconnecting) resumeAfterReconnect = false
                 }
                 return
             }
             if (i.action == BluetoothDevice.ACTION_ACL_DISCONNECTED) {
                 Log.d(TAG, "ACL disconnected -> dismiss")
+                removedJob?.cancel(); removedJob = null
+                reconnectJob?.cancel()
+                reconnecting = false
+                disconnectedByUs = false
+                resumeAfterReconnect = false
                 popupArmed = true
                 savedNoiseMode = null
                 modeHistory.clear()

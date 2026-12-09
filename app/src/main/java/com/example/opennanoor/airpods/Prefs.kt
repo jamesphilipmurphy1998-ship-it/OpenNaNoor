@@ -7,6 +7,7 @@ object Prefs {
     private const val KEY_POPUP = "popup_enabled"
     private const val KEY_SAFE_VOLUME = "safe_volume_enabled"
     private const val KEY_AUTO_TRANSPARENCY = "auto_transparency"
+    private const val KEY_AUTO_DISCONNECT = "auto_disconnect"
     private const val KEY_BEEP_RESTORE = "beep_restore_volume"
 
     private fun p(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -21,6 +22,10 @@ object Prefs {
     /** On by default: a bud out switches to Transparency, back in restores the previous mode. */
     fun autoTransparency(ctx: Context) = p(ctx).getBoolean(KEY_AUTO_TRANSPARENCY, true)
     fun setAutoTransparency(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean(KEY_AUTO_TRANSPARENCY, v).apply()
+
+    /** On by default: both buds out for 5 s disconnects the AirPods so audio falls back to the phone. */
+    fun autoDisconnect(ctx: Context) = p(ctx).getBoolean(KEY_AUTO_DISCONNECT, true)
+    fun setAutoDisconnect(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean(KEY_AUTO_DISCONNECT, v).apply()
 
     /** Background service is needed if either feature is on. */
     fun serviceWanted(ctx: Context) = popupEnabled(ctx) || safeVolumeEnabled(ctx)

@@ -116,9 +116,11 @@ object AirPodsMonitor {
                     kotlinx.coroutines.withTimeoutOrNull(4000) { wakeups.receive() }
                     continue
                 }
+                val began = System.currentTimeMillis()
                 runCatching { connectAndListen(device) }
                     .onFailure { Log.d(TAG, "AAP session ended: ${it.message}") }
                 _status.value = null
+                if (System.currentTimeMillis() - began > 10_000) backoffMs = 1000L // it was a good session
                 if (!isActive) return@launch
                 // A wake() (pods just connected) cuts the wait short and resets the backoff.
                 if (kotlinx.coroutines.withTimeoutOrNull(backoffMs) { wakeups.receive() } != null) {
