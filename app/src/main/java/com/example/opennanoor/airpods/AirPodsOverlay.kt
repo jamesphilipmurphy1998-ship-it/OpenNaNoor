@@ -7,6 +7,12 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
@@ -50,7 +56,36 @@ class AirPodsOverlay(private val context: Context) {
             setViewTreeSavedStateRegistryOwner(owner)
             setContent {
                 OpenNaNoorTheme {
-                    current.value?.let { PodsPopup(it, Modifier.clickable { openApp() }) }
+                    current.value?.let { state ->
+                        var dragY by androidx.compose.runtime.remember { mutableStateOf(0f) }
+                        val animatedY by androidx.compose.animation.core.animateFloatAsState(dragY, label = "swipe")
+                        var dragging by androidx.compose.runtime.remember { mutableStateOf(false) }
+                        val shownY = if (dragging) dragY else animatedY
+                        PodsPopup(
+                            state,
+                            Modifier
+                                .graphicsLayer { translationY = shownY }
+                                .pointerInput(Unit) {
+                                    detectVerticalDragGestures(
+                                        onDragStart = { dragging = true },
+                                        onVerticalDrag = { change, amount ->
+                                            change.consume()
+                                            dragY = (dragY + amount).coerceAtLeast(0f)
+                                        },
+                                        onDragEnd = {
+                                            dragging = false
+                                            if (dragY > 120.dp.toPx()) {
+                                                // Fling the card off the bottom, then close.
+                                                dragY = size.height.toFloat() + 400f
+                                                handler.postDelayed({ dismiss() }, 220)
+                                            } else dragY = 0f
+                                        },
+                                        onDragCancel = { dragging = false; dragY = 0f },
+                                    )
+                                }
+                                .clickable { openApp() }
+                        )
+                    }
                 }
             }
         }
