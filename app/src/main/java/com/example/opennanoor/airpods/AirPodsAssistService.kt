@@ -121,15 +121,52 @@ class AirPodsAssistService : Service() {
                 }
                 savedNoiseMode = null
             }
-            if ((pausedByEar || FindBeeper.pausedByBeep) && !FindBeeper.active) {
+            if (disconnectedByUs) {
+                // We dropped the audio link while they were out: bring it back, then resume once
+                // A2DP is up again (see aclReceiver), or the music would start on the phone.
+                Log.d(TAG, "both buds in -> reconnect audio before resuming")
+                resumeAfterReconnect = true
+                AirPodsConnector.connect(this) { Log.d(TAG, "reconnect -> $it") }
+                scope.launch {
+                    delay(RECONNECT_TIMEOUT_MS)
+                    if (resumeAfterReconnect) resumeIfPaused()
+                }
+            } else if ((pausedByEar || FindBeeper.pausedByBeep) && !FindBeeper.active) {
                 pausedByEar = false
                 FindBeeper.pausedByBeep = false
                 mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
                 Log.d(TAG, "resumed paused media")
             }
         }
+        // Both buds out for 5 s: the media is already paused above; now drop the AirPods so that
+        // pressing play on the phone plays from the phone speaker instead of the idle buds.
+        removedJob?.cancel()
+        removedJob = null
+        if (inCount == 0) {
+            removedJob = scope.launch {
+                delay(BOTH_OUT_DISCONNECT_MS)
+                Log.d(TAG, "both buds out for ${BOTH_OUT_DISCONNECT_MS}ms -> disconnect")
+                AirPodsConnector.disconnect(this@AirPodsAssistService)
+                disconnectedByUs = true
+            }
+        }
         prevInCount = inCount
         wasBothInEar = both
+    }
+
+    private var removedJob: Job? = null
+    private var disconnectedByUs = false
+    private var resumeAfterReconnect = false
+
+    private fun resumeIfPaused() {
+        resumeAfterReconnect = false
+        disconnectedByUs = false
+        if ((pausedByEar || FindBeeper.pausedByBeep) && !FindBeeper.active) {
+            pausedByEar = false
+            FindBeeper.pausedByBeep = false
+            mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
+            Log.d(TAG, "resumed paused media")
+        }
     }
 
     /** Battery for the popup straight from the pods' own channel, when OpenNaNoor has it. */
@@ -186,8 +223,10 @@ class AirPodsAssistService : Service() {
             if (i.action == BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED) {
                 if (i.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == BluetoothProfile.STATE_CONNECTED) {
                     Log.d(TAG, "A2DP connected -> cap volume")
+                    AirPodsMonitor.wake()
                     lastConnectAt = now
                     VolumeGuard.capOnConnect(this@AirPodsAssistService)
+                    if (resumeAfterReconnect) scope.launch { delay(800); resumeIfPaused() }
                 }
                 return
             }
@@ -202,6 +241,7 @@ class AirPodsAssistService : Service() {
                 return
             }
             Log.d(TAG, "ACL connected -> popup")
+            AirPodsMonitor.wake()
             VolumeGuard.capOnConnect(this@AirPodsAssistService)
             if (!Prefs.popupEnabled(this@AirPodsAssistService)) return
             lastSeen = now
@@ -419,6 +459,8 @@ class AirPodsAssistService : Service() {
         private const val SILENCE_MS = 6_000L
         private const val TAG = "AirPodsAssistService"
         private const val JUST_CONNECTED_MS = 60_000L
+        private const val BOTH_OUT_DISCONNECT_MS = 5_000L
+        private const val RECONNECT_TIMEOUT_MS = 6_000L
         private const val CONNECT_RETRY_MS = 8_000L
         private const val MIN_RSSI = -65        // roughly "held next to the phone"
 

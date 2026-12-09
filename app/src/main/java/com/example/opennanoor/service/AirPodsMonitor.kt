@@ -100,6 +100,11 @@ object AirPodsMonitor {
             .onFailure { Log.w(TAG, "hidden-api exemption failed: ${it.message}") }
     }
 
+    private val wakeups = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    /** The AirPods just connected: try the AAP link now instead of on the next poll. */
+    fun wake() { wakeups.trySend(Unit) }
+
     @SuppressLint("MissingPermission")
     fun start(context: Context) {
         if (job?.isActive == true) return
@@ -108,15 +113,19 @@ object AirPodsMonitor {
             while (isActive) {
                 val device = findConnectedAirPods(context)
                 if (device == null) {
-                    delay(4000)
+                    kotlinx.coroutines.withTimeoutOrNull(4000) { wakeups.receive() }
                     continue
                 }
                 runCatching { connectAndListen(device) }
                     .onFailure { Log.d(TAG, "AAP session ended: ${it.message}") }
                 _status.value = null
                 if (!isActive) return@launch
-                delay(backoffMs)
-                backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
+                // A wake() (pods just connected) cuts the wait short and resets the backoff.
+                if (kotlinx.coroutines.withTimeoutOrNull(backoffMs) { wakeups.receive() } != null) {
+                    backoffMs = 1000L
+                } else {
+                    backoffMs = (backoffMs * 2).coerceAtMost(15_000L)
+                }
             }
         }
     }

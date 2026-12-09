@@ -27,6 +27,37 @@ object AirPodsConnector {
             .firstOrNull { it.name?.contains("airpods", ignoreCase = true) == true }
     }
 
+    /**
+     * Drops the audio links (A2DP + headset) to the paired AirPods so sound falls back to the phone.
+     * The pods stay paired and reconnect on their own when put back in. Same hidden-API caveat as
+     * [connect]; the result is only logged.
+     */
+    @SuppressLint("MissingPermission")
+    fun disconnect(ctx: Context) {
+        val adapter = ctx.getSystemService(BluetoothManager::class.java)?.adapter ?: return
+        val device = pairedAirPods(ctx) ?: return
+        for (profile in intArrayOf(BluetoothProfile.A2DP, BluetoothProfile.HEADSET)) {
+            adapter.getProfileProxy(
+                ctx,
+                object : BluetoothProfile.ServiceListener {
+                    override fun onServiceConnected(p: Int, proxy: BluetoothProfile) {
+                        val worked = runCatching {
+                            org.lsposed.hiddenapibypass.HiddenApiBypass.invoke(
+                                proxy.javaClass, proxy, "disconnect", device,
+                            ) as? Boolean ?: true
+                        }.onFailure { Log.d(TAG, "disconnect() failed for profile $p: $it") }
+                            .getOrDefault(false)
+                        Log.d(TAG, "profile $p disconnect() -> $worked")
+                        adapter.closeProfileProxy(p, proxy)
+                    }
+
+                    override fun onServiceDisconnected(p: Int) = Unit
+                },
+                profile,
+            )
+        }
+    }
+
     @SuppressLint("MissingPermission")
     fun connect(ctx: Context, onResult: (ConnectResult) -> Unit) {
         val adapter: BluetoothAdapter = ctx.getSystemService(BluetoothManager::class.java)?.adapter
