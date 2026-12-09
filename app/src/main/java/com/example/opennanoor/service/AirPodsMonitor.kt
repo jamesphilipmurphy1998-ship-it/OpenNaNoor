@@ -10,7 +10,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
@@ -59,6 +62,7 @@ object AirPodsMonitor {
     private const val OPCODE_BATTERY = 0x04
     private const val OPCODE_EAR = 0x06
     private const val OPCODE_CONTROL = 0x09
+    private const val OPCODE_STEM_PRESS = 0x19
     private const val CONTROL_LISTENING_MODE = 0x0D
 
     // The three packets a client sends right after the socket opens: handshake, then which
@@ -73,6 +77,17 @@ object AirPodsMonitor {
     private val PACKET_SUBSCRIBE_NOTIFICATIONS = byteArrayOf(
         0x04, 0x00, 0x04, 0x00, 0x0f, 0x00, 0xff.toByte(), 0xff.toByte(), 0xff.toByte(), 0xff.toByte()
     )
+
+    // Tells the pods to report double presses to us (control command 0x39, bit 0x02) instead of
+    // handling them internally. Single press and press-and-hold keep their normal behaviour.
+    private val PACKET_STEM_CONFIG_DOUBLE = byteArrayOf(
+        0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x39, 0x02, 0x00, 0x00, 0x00
+    )
+
+    /** A stem press reported by the pods: type 5 single, 6 double, 7 triple, 8 long; bud 1 left, 2 right. */
+    data class StemPress(val type: Int, val bud: Int)
+    private val _stemPresses = MutableSharedFlow<StemPress>(extraBufferCapacity = 8)
+    val stemPresses: SharedFlow<StemPress> = _stemPresses.asSharedFlow()
 
     private val _status = MutableStateFlow<AirPodsStatus?>(null)
     val status: StateFlow<AirPodsStatus?> = _status.asStateFlow()
@@ -162,7 +177,7 @@ object AirPodsMonitor {
 
             val out = newSocket.outputStream
             fun prime() = runCatching {
-                out.write(PACKET_HANDSHAKE); out.write(PACKET_SET_FEATURES); out.write(PACKET_SUBSCRIBE_NOTIFICATIONS)
+                out.write(PACKET_HANDSHAKE); out.write(PACKET_SET_FEATURES); out.write(PACKET_SUBSCRIBE_NOTIFICATIONS); out.write(PACKET_STEM_CONFIG_DOUBLE)
                 out.flush()
             }
             prime()
@@ -206,6 +221,9 @@ object AirPodsMonitor {
             OPCODE_BATTERY -> parseBattery(packet)?.let { _status.value = it }
             OPCODE_EAR -> parseEar(packet)?.let { earCount ->
                 _status.value = (_status.value ?: AirPodsStatus()).copy(inEarCount = earCount)
+            }
+            OPCODE_STEM_PRESS -> if (packet.size >= 8) {
+                _stemPresses.tryEmit(StemPress(packet[6].toInt() and 0xFF, packet[7].toInt() and 0xFF))
             }
             OPCODE_CONTROL -> if (packet.size >= 8 && (packet[6].toInt() and 0xFF) == CONTROL_LISTENING_MODE) {
                 val mode = packet[7].toInt() and 0xFF

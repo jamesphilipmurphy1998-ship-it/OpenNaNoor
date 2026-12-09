@@ -109,6 +109,16 @@ class AirPodsAssistService : Service() {
         rssi = 0, seenAtMillis = SystemClock.elapsedRealtime(),
     )
 
+    /** Double press on a stem skips to the next track. */
+    private fun startStemWatch() {
+        scope.launch {
+            AirPodsMonitor.stemPresses.collect { press ->
+                Log.d(TAG, "stem press type=${press.type} bud=${press.bud}")
+                if (press.type == 6) mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_NEXT)
+            }
+        }
+    }
+
     /** Follows OpenNaNoor's AAP monitor: ear changes drive pause/resume, battery fills the popup. */
     private fun startMonitorWatch() {
         scope.launch {
@@ -201,6 +211,7 @@ class AirPodsAssistService : Service() {
             startScan()
             AirPodsMonitor.start(this)
             startMonitorWatch()
+            startStemWatch()
         }
         return START_STICKY
     }
