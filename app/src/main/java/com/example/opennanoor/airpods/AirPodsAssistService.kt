@@ -53,6 +53,13 @@ class AirPodsAssistService : Service() {
 
     private var lastSeen = 0L
     private var lastPopup = 0L
+
+    // One popup per lid-open episode. The popup is "armed" only after the case has been seen
+    // closed (or the AirPods disconnected) since the last one, and it additionally needs
+    // evidence the buds were in the case just before - so buds that are merely out of the
+    // case, connecting and disconnecting while you use your phone, never trigger it.
+    private var popupArmed = true
+    private var lastInCaseSeen = 0L
     private var lastNotifUpdate = 0L
     private var latest: AirPodsState? = null
     private var lastLidOpen = false
@@ -63,6 +70,11 @@ class AirPodsAssistService : Service() {
 
     private var pausedByEar = false
     private var prevInCount = 0
+    private var savedNoiseMode: Int? = null // mode to restore when both buds are back in
+    // Recent (time, listening mode) readings taken while both buds were in. The AirPods can flip
+    // to Transparency themselves a moment before we hear that a bud is out, so the mode to
+    // restore is the one from a few seconds BEFORE the removal, not the one at that instant.
+    private val modeHistory = ArrayDeque<Pair<Long, Int>>()
 
     private fun mediaKey(code: Int) {
         val am = getSystemService(android.media.AudioManager::class.java)
@@ -79,6 +91,18 @@ class AirPodsAssistService : Service() {
         val both = inCount == 2
         val am = getSystemService(android.media.AudioManager::class.java)
 
+        // Bud taken out: remember the current listening mode and switch to Transparency.
+        if (prevInCount == 2 && inCount < 2 && Prefs.autoTransparency(this) && savedNoiseMode == null) {
+            val nowT = SystemClock.elapsedRealtime()
+            val before = modeHistory.lastOrNull { nowT - it.first >= MODE_LOOKBACK_MS }
+                ?: modeHistory.firstOrNull()
+            val mode = before?.second
+            if (mode != null && mode != 3) {
+                savedNoiseMode = mode
+                Log.d(TAG, "bud removed -> transparency (was mode $mode)")
+                if (AirPodsMonitor.status.value?.noiseMode != 3) AirPodsMonitor.setNoiseMode(3)
+            }
+        }
         if (prevInCount > inCount && !FindBeeper.active && am.isMusicActive) {
             Log.d(TAG, "a bud removed -> pause")
             pausedByEar = true
@@ -88,6 +112,14 @@ class AirPodsAssistService : Service() {
             Log.d(TAG, "both buds in ear")
             if (SystemClock.elapsedRealtime() - lastConnectAt < JUST_CONNECTED_MS) {
                 VolumeGuard.capImmediately(this)
+            }
+            savedNoiseMode?.let { saved ->
+                // Only restore if it's still on the Transparency we set (not changed by hand).
+                if (AirPodsMonitor.status.value?.noiseMode == 3) {
+                    Log.d(TAG, "both buds in -> restore mode $saved")
+                    AirPodsMonitor.setNoiseMode(saved)
+                }
+                savedNoiseMode = null
             }
             if ((pausedByEar || FindBeeper.pausedByBeep) && !FindBeeper.active) {
                 pausedByEar = false
@@ -127,6 +159,11 @@ class AirPodsAssistService : Service() {
                     wasBothInEar = false
                     prevInCount = 0
                 } else {
+                    if (st.inEarCount == 2 && st.noiseMode != null) {
+                        val t = SystemClock.elapsedRealtime()
+                        modeHistory.addLast(t to st.noiseMode)
+                        while (modeHistory.size > 1 && t - modeHistory.first().first > 30_000) modeHistory.removeFirst()
+                    }
                     onEarChanged(st.inEarCount)
                     if (overlay.isShowing && (st.leftBattery != null || st.rightBattery != null)) {
                         overlay.update(fromMonitor(st))
@@ -156,6 +193,9 @@ class AirPodsAssistService : Service() {
             }
             if (i.action == BluetoothDevice.ACTION_ACL_DISCONNECTED) {
                 Log.d(TAG, "ACL disconnected -> dismiss")
+                popupArmed = true
+                savedNoiseMode = null
+                modeHistory.clear()
                 wasBothInEar = false
                 prevInCount = 0
                 overlay.dismiss()
@@ -166,7 +206,12 @@ class AirPodsAssistService : Service() {
             if (!Prefs.popupEnabled(this@AirPodsAssistService)) return
             lastSeen = now
             if (now - lastPopup < COOLDOWN_MS) return
+            if (!popupArmed || now - lastInCaseSeen > IN_CASE_WINDOW_MS) {
+                Log.d(TAG, "  no popup: buds weren't just in the case (armed=$popupArmed)")
+                return
+            }
             lastPopup = now
+            popupArmed = false
             // Show instantly with the last known battery (or dashes); live adverts update it.
             val known = latest?.takeIf { now - it.seenAtMillis < 60_000 }
             showPopup(known ?: AirPodsState(
@@ -252,12 +297,18 @@ class AirPodsAssistService : Service() {
         }
 
         val close = s.rssi >= MIN_RSSI
-        Log.d(TAG, "  lidOpen=${s.lidOpen} close=$close showing=${overlay.isShowing}")
+        // Buds out of the case report no case battery and aren't charging; only an advert that
+        // shows a pod in the case says anything about the lid.
+        val inCase = s.case.percent != null || s.left.charging || s.right.charging
+        Log.d(TAG, "  lidOpen=${s.lidOpen} close=$close inCase=$inCase showing=${overlay.isShowing}")
+        if (!inCase) return
+        if (close) lastInCaseSeen = now
 
         if (!s.lidOpen) {
             overlay.dismiss()
             lastLidOpen = false
             popupPending = false
+            if (close) popupArmed = true // the case was closed: the next opening gets a popup
         } else {
             // A lid-open episode wants exactly one popup; keep it pending until a close-enough
             // advert arrives (the first one can be a weak reading).
@@ -272,8 +323,9 @@ class AirPodsAssistService : Service() {
             if (overlay.isShowing) {
                 overlay.update(s)
                 popupPending = false
-            } else if (popupPending && close && now - lastPopup > COOLDOWN_MS) {
+            } else if (popupPending && popupArmed && close && now - lastPopup > COOLDOWN_MS) {
                 popupPending = false
+                popupArmed = false
                 lastPopup = now
                 showPopup(s)
             }
@@ -362,6 +414,8 @@ class AirPodsAssistService : Service() {
         private const val POPUP_ID = 2
         private const val QUIET_MS = 3_000L    // no advert for this long => lid was closed
         private const val COOLDOWN_MS = 4_000L
+        private const val IN_CASE_WINDOW_MS = 15_000L
+        private const val MODE_LOOKBACK_MS = 3_000L
         private const val SILENCE_MS = 6_000L
         private const val TAG = "AirPodsAssistService"
         private const val JUST_CONNECTED_MS = 60_000L

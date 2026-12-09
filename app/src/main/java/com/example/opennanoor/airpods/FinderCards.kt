@@ -217,3 +217,40 @@ fun SafeVolumeCard() {
         }
     }
 }
+
+
+@androidx.compose.runtime.Composable
+fun AutoTransparencyCard() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var enabled by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(Prefs.autoTransparency(ctx))
+    }
+    androidx.compose.material3.Card(androidx.compose.ui.Modifier.fillMaxWidth()) {
+        androidx.compose.foundation.layout.Column(
+            androidx.compose.ui.Modifier.padding(16.dp),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        ) {
+            androidx.compose.foundation.layout.Row(
+                androidx.compose.ui.Modifier.fillMaxWidth(),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.Text(
+                    "Transparency when a bud is out",
+                    style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+                    modifier = androidx.compose.ui.Modifier.weight(1f),
+                )
+                androidx.compose.material3.Switch(checked = enabled, onCheckedChange = {
+                    enabled = it
+                    Prefs.setAutoTransparency(ctx, it)
+                })
+            }
+            androidx.compose.material3.Text(
+                "Take a bud out and playback pauses and your AirPods switch to Transparency, so you " +
+                    "can hear around you. Put it back and they return to the mode you had before " +
+                    "(noise cancellation, adaptive or off) and playback resumes.",
+                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}

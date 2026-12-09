@@ -117,6 +117,7 @@ fun AirPodsScreen(onBack: () -> Unit, vm: AirPodsViewModel = viewModel()) {
                 else -> {
                     PopupCard()
                     SafeVolumeCard()
+                    AutoTransparencyCard()
                     val connected = ui.pairedAirPods.any { it.connected }
                     ConnectAndFindMyCard(connected)
                     FinderCard(ui.rssiRecent)

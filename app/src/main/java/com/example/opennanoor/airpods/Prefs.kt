@@ -6,6 +6,7 @@ object Prefs {
     private const val FILE = "prefs"
     private const val KEY_POPUP = "popup_enabled"
     private const val KEY_SAFE_VOLUME = "safe_volume_enabled"
+    private const val KEY_AUTO_TRANSPARENCY = "auto_transparency"
     private const val KEY_BEEP_RESTORE = "beep_restore_volume"
 
     private fun p(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -16,6 +17,10 @@ object Prefs {
     /** On by default: cap media volume to 25% whenever the AirPods connect. */
     fun safeVolumeEnabled(ctx: Context) = p(ctx).getBoolean(KEY_SAFE_VOLUME, true)
     fun setSafeVolumeEnabled(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean(KEY_SAFE_VOLUME, v).apply()
+
+    /** On by default: a bud out switches to Transparency, back in restores the previous mode. */
+    fun autoTransparency(ctx: Context) = p(ctx).getBoolean(KEY_AUTO_TRANSPARENCY, true)
+    fun setAutoTransparency(ctx: Context, v: Boolean) = p(ctx).edit().putBoolean(KEY_AUTO_TRANSPARENCY, v).apply()
 
     /** Background service is needed if either feature is on. */
     fun serviceWanted(ctx: Context) = popupEnabled(ctx) || safeVolumeEnabled(ctx)
