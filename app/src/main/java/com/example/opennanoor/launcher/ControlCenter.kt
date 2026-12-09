@@ -55,6 +55,10 @@ import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -619,26 +623,61 @@ private fun NowPlayingRow() {
         // sentinel, where a progress fraction is meaningless.
         if (duration > 0) {
             Spacer(Modifier.height(8.dp))
-            val progress = (positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+            // Draggable seek bar: dragging (or tapping) picks a point; the jump itself
+            // happens on release via the session's seekTo. dragFraction holds the finger's
+            // position while dragging, and stays put after release until the app reports
+            // its new position, so the bar doesn't snap back for a moment.
+            var dragFraction by remember { mutableStateOf<Float?>(null) }
+            var barWidthPx by remember { mutableStateOf(1f) }
+            LaunchedEffect(playbackState) { if (playbackState != null) dragFraction = null }
+            val shownFraction = dragFraction
+                ?: (positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+            fun seekTo(fraction: Float) {
+                val f = fraction.coerceIn(0f, 1f)
+                dragFraction = f
+                controller?.transportControls?.seekTo((f * duration).toLong())
+            }
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(controlCenterContentColor.copy(alpha = 0.15f))
+                    .height(28.dp)
+                    .onSizeChanged { barWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+                    .pointerInput(duration) {
+                        detectTapGestures { offset -> seekTo(offset.x / barWidthPx) }
+                    }
+                    .pointerInput(duration) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset -> dragFraction = (offset.x / barWidthPx).coerceIn(0f, 1f) },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                dragFraction = (change.position.x / barWidthPx).coerceIn(0f, 1f)
+                            },
+                            onDragEnd = { dragFraction?.let { seekTo(it) } },
+                            onDragCancel = { dragFraction = null }
+                        )
+                    },
+                contentAlignment = Alignment.CenterStart
             ) {
                 Box(
                     Modifier
-                        .fillMaxWidth(progress)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(controlCenterContentColor.copy(alpha = 0.85f))
-                )
+                        .fillMaxWidth()
+                        .height(if (dragFraction != null) 6.dp else 3.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(controlCenterContentColor.copy(alpha = 0.15f))
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(shownFraction)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(controlCenterContentColor.copy(alpha = 0.85f))
+                    )
+                }
             }
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
-                    formatDuration(positionMs),
+                    formatDuration(dragFraction?.let { (it * duration).toLong() } ?: positionMs),
                     color = controlCenterContentColor.copy(alpha = 0.6f),
                     style = MaterialTheme.typography.labelSmall
                 )
